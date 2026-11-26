@@ -231,7 +231,19 @@ end)
 --------------------------------------------------------------------------------
 local function spawnerValue(set)
     if set[1] == "SpawnMode" then return 1 end          -- "Запущен полностью": a train that stopped on the line
-    if set[3] == "List" then return 1 end
+    if set[3] == "List" then
+        -- skin lists (Texture / PassTexture / CabTexture) give their options by a
+        -- function and take the skin's NAME, not an index: one random skin of the
+        -- series for the whole train (an index matched nothing and every car kept
+        -- its own random livery)
+        if isfunction(set[4]) then
+            local ok, opts = pcall(set[4])
+            local keys = {}
+            for k in pairs(ok and istable(opts) and opts or {}) do keys[#keys + 1] = k end
+            if #keys > 0 then return keys[math.random(#keys)] end
+        end
+        return 1
+    end
     if set[3] == "Boolean" then return set[4] == true end
     if set[3] == "Slider" then return set[7] or set[5] or 0 end
 end
