@@ -213,6 +213,7 @@ function SP.ActivateCab(ent)
     set(ent.DriverValveTLDisconnect, "Set", 1)
     set(ent.ALS, "Set", 1)
     set(ent.ARS, "Set", 1)
+    set(ent.PB, "Set", 1)   -- vigilance pedal held: no ARS beeping / braking with nobody in the cab
 end
 
 -- The fault survives a save / load (Metrostroi Dedicated Save)
