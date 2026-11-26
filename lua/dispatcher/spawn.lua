@@ -214,6 +214,7 @@ function SP.ActivateCab(ent)
     set(ent.ALS, "Set", 1)
     set(ent.ARS, "Set", 1)
     set(ent.PB, "Set", 1)   -- vigilance pedal held: no ARS beeping / braking with nobody in the cab
+    set(ent.L_2, "Set", 1)  -- cab lights (the spawner turns on the saloon, panel lights and headlights, not these)
 end
 
 -- The fault survives a save / load (Metrostroi Dedicated Save)
