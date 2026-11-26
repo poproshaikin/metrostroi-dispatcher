@@ -175,7 +175,17 @@ function RS.Plan(P, x, d, b, Lb, Lr)
     local g = G.Get()
     if not g then return nil, "нет схемы путей" end
     local entries = {}
-    for _, E in ipairs(G.Crossovers()) do if E.signal or E.sw then entries[#entries + 1] = E end end
+    -- switches the map config says a towed train derails on (noTowSwitches)
+    local bad = {}
+    for _, n in ipairs(Dispatcher.MapConfig.noTowSwitches or {}) do bad[n] = true end
+    local function towable(E)
+        for n in (E.switches or ""):gmatch("([^,%+%-]+)") do if bad[n] then return false end end
+        for n in pairs(E.sw or {}) do if bad[n] then return false end end
+        return true
+    end
+    for _, E in ipairs(G.Crossovers()) do
+        if (E.signal or E.sw) and towable(E) then entries[#entries + 1] = E end
+    end
     local goals = depotGoals(g)
     if #goals == 0 then return nil, "на карте не размечены маршруты в депо (depotRoutes в конфиге карты)" end
 

@@ -42,6 +42,10 @@ return {
     -- signalling): from Лухмановская II past dead ends т3/т4. Other X routes on this
     -- map go onto stub continuations where the map ends.
     depotRoutes = { LN22G = { 4, 5 } },
+    -- switches a coupled rescue train must not be led over: the Косино crossover
+    -- (KS1/KS2) derails towed cars (the map's geometry; single trains pass, and the
+    -- Окская one takes the same coupled train at 35 km/h)
+    noTowSwitches = { "KS1", "KS2" },
     depotTracks = {
         { name = "1", a = { -5271.05, -3902.42, -13039.14 }, b = { -11260.51, -3902.35, -13039.13 } },
         { name = "2", a = { -5281.39, -3435.38, -13039.28 }, b = { -11231.05, -3434.38, -13038.93 } },
