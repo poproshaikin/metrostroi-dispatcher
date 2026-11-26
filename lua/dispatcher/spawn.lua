@@ -197,6 +197,24 @@ function SP.MakeBroken(ent)
     end
 end
 
+-- The head car's cab as a driver left it when the train stopped on the line:
+-- reverser handle in and forward, driver's brake valve connected (разобщительный
+-- кран open), ARS / ALS on. The names are the 81-717 family's (other series that
+-- lack one of them simply skip it).
+function SP.ActivateCab(ent)
+    if not IsValid(ent) then return end
+    local function set(sys, input, v)
+        if istable(sys) and sys.TriggerInput then pcall(sys.TriggerInput, sys, input, v) end
+    end
+    if ent.OnButtonPress and (ent.KVWrenchMode or 0) == 0 then pcall(ent.OnButtonPress, ent, "KVWrenchKV") end
+    set(ent.KV, "ReverserSet", 1)
+    set(ent.DriverValveDisconnect, "Set", 1)
+    set(ent.DriverValveBLDisconnect, "Set", 1)
+    set(ent.DriverValveTLDisconnect, "Set", 1)
+    set(ent.ALS, "Set", 1)
+    set(ent.ARS, "Set", 1)
+end
+
 -- The fault survives a save / load (Metrostroi Dedicated Save)
 hook.Add("MetrostroiSave_Save", "Dispatcher_Broken", function(ext, cars, index)
     local list = {}
@@ -334,6 +352,7 @@ function SP.SpawnTrain(fam, wagnum, path, xFront, dirPlus, owner, onFail)
         for _, t in ipairs(trains) do
             if IsValid(t) then t.IgnoreEngine = false; SP.MakeBroken(t) end
         end
+        SP.ActivateCab(trains[1])
     end)
     -- a bogey may settle sunk into the rails / off them (seen on the outer bogey of
     -- the last car): find the odd one out by its distance from the track axis,

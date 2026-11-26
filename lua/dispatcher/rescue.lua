@@ -419,12 +419,21 @@ concommand.Add("dispatcher_rescue", function(ply, _, args)
         if b then begin(c2, st2, table.Copy(b.wagons), d) return end
         local SP = Dispatcher.Spawn
         if not SP then Dispatcher.Chat(ply, "[ДЦХ] Нет модуля спавна.") return end
-        local info, err = SP.SpawnBrokenAhead(c2, { minAhead = 700, maxAhead = 3500, onFail = function()
+        local function onFail()
             -- it went wrong (physics / off the rails) and was removed: try again a few times
             tries = tries + 1
             if tries < 3 then timer.Simple(1, start) else Dispatcher.Chat(ply, "[ДЦХ] Неисправный поезд не встаёт ровно, попробуйте в другом месте.") end
-        end })
-        if not info then Dispatcher.Chat(ply, "[ДЦХ] Неисправный поезд поставить не удалось: " .. err .. ".") return end
+        end
+        local info, err = SP.SpawnBrokenAhead(c2, { minAhead = 700, maxAhead = 3500, onFail = onFail })
+        if not info then
+            -- no straight stretch in the tunnel ahead (curves all the way): at the next platform
+            local err2
+            info, err2 = SP.SpawnBrokenAhead(c2, { station = true, minAhead = 300, onFail = onFail })
+            if not info then
+                Dispatcher.Chat(ply, "[ДЦХ] Неисправный поезд поставить не удалось: " .. err .. "; у платформы тоже: " .. err2 .. ".")
+                return
+            end
+        end
         -- the cars settle for a few seconds before they count as a train
         timer.Simple(8, function()
             if not IsValid(ply) then return end
