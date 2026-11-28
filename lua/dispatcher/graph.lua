@@ -154,7 +154,7 @@ function G.Build()
             end
             local depotList = sig.Name and ((Dispatcher.MapConfig or {}).depotRoutes or {})[sig.Name]
             S.routes[k] = { index = k, name = r.RouteName, next = r.NextSignal, switches = sws, order = order, manual = r.Manual == true,
-                            depot = depotList ~= nil and table.HasValue(depotList, k) }   -- into the depot (no signalling there)
+                            depot = depotList ~= nil and (table.HasValue(depotList, k) or (r.RouteName ~= nil and r.RouteName ~= "" and table.HasValue(depotList, r.RouteName))) }   -- into the depot (no signalling there)
         end
         table.insert(P.signals, S)
         g.signals[#g.signals + 1] = S

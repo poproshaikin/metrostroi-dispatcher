@@ -436,7 +436,16 @@ function R.Choose(S, consist)
         -- 1) straight to the wanted path, 2) to a path that can reach it
         -- (routes without a signal after them are never picked: unknown where they go)
         if want == "depot" then
-            for _, r in ipairs(S.routes) do if r.depot then return r, "plan" end end
+            -- of several depot routes, the one to the planned depot track: a route
+            -- named "...D<track>" (Чапаевская X2-D3 -> canal 3), else the first
+            local first
+            for _, r in ipairs(S.routes) do
+                if r.depot then
+                    if pl and pl.name and r.name and r.name:match("D" .. pl.name .. "$") then return r, "plan" end
+                    first = first or r
+                end
+            end
+            if first then return first, "plan" end
         end
         -- Metrostroi's fallback route (no next signal, no switches: it matches
         -- always and is overridden by any route whose switches stand) is the
