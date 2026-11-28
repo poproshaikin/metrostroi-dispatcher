@@ -126,6 +126,19 @@ function S.AppendTurnover(trip)
     return sd.opposite or opposite, s.dep + s.run + 20 + cvDwell:GetInt()
 end
 
+-- Start on the arrival side of a terminal (the train came in and stands there
+-- facing on): the turnover first, as at the end of a trip. Returns the trip
+-- into the dead end (nil when the turnover is on the platform or a flat time),
+-- then the platform, time and reverseFrom the line trips start with.
+function S.BuildTurnoverStart(at, depTime)
+    local trip = { stops = { { platform = at, arr = Line.Now(), dep = depTime, run = 0 } } }
+    local pl, t, rev = S.AppendTurnover(trip)
+    if #trip.stops < 2 then return nil, pl, t, rev end
+    tripCounter = tripCounter + 1
+    trip.id = tripCounter
+    return trip, pl, t, rev
+end
+
 -- Trip from platform `from` (departing at `depTime`) along the line to `to`
 -- (or to the terminal if `to` is nil).
 function S.BuildTrip(from, depTime, to)
@@ -385,7 +398,8 @@ function S.Assign(consist, trips)
     trips[1].cur = 1
     -- The train is already standing at the first platform
     local st = Line.GetState(consist)
-    if st and st.at == trips[1].stops[1].platform then trips[1].stops[1].factArr = Line.Now() end
+    -- (either way the cab faces: a reversed start stands on it backwards)
+    if st and Line.PlatformUnder(st) == trips[1].stops[1].platform then trips[1].stops[1].factArr = Line.Now() end
     S.Assignments[consist.id] = a
     return a
 end

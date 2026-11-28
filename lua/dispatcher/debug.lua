@@ -164,17 +164,38 @@ concommand.Add("dispatcher_trip", function(ply, _, args)
         return
     end
 
-    if not st or not st.at or not st.stopped then
+    -- the platform under the train, and which way the cab faces on it
+    local at, reversed = Line.PlatformUnder(st)
+    if not st or not at or not st.stopped then
         Dispatcher.Chat(ply, "[Dispatcher] Встань на платформе станции (или целиком на канаве в депо) и остановись.") return
     end
-    local from, prep = st.at, 60
-    if not Line.NextPlatform(from) then
-        -- at the terminal arrival side: first a turnover to the departure platform
-        from, prep = Line.OppositePlatform(from), GetConVar("dispatcher_turnover"):GetInt()
+    local dep = math.ceil((Line.Now() + 60) / 30) * 30
+    local trips, how
+    if reversed then
+        -- cab facing back along this track: depart from here the other way
+        -- (cab already changed on the platform), as after a turn on the platform
+        local opp = Line.OppositePlatform(at)
+        if not opp or not Line.NextPlatform(opp) then
+            Dispatcher.Chat(ply, Format("[Dispatcher] Кабина смотрит против хода по пути %d, а дальше в ту сторону станций нет. Смени кабину.", at.index)) return
+        end
+        trips = S.BuildRoute(opp, dep, count, at)
+        how = Format("ст. %s, путь %d, кабина против хода: отправление отсюда в сторону ст. %s (по неправильному пути до съезда)",
+            at.title, at.index, Line.NextPlatform(opp).title)
+    elseif Line.NextPlatform(at) then
+        trips = S.BuildRoute(at, dep, count)
+        how = Format("ст. %s, путь %d", at.title, at.index)
+    else
+        -- arrival side of a terminal, facing on: the turnover first (dead end /
+        -- on the platform / a flat time), then the line from the departure side
+        local t0, pl, t, rev = S.BuildTurnoverStart(at, dep)
+        trips = (pl and S.BuildRoute(pl, t, count, rev)) or {}
+        if t0 and #trips > 0 then table.insert(trips, 1, t0) end
+        local sd = t0 and t0.stops[#t0.stops].platform
+        how = Format("ст. %s, путь %d (прибытие), сначала оборот%s", at.title, at.index,
+            sd and (" через " .. sd.name) or (rev and " с платформы" or ""))
     end
-    local dep = math.ceil((Line.Now() + prep) / 30) * 30
-    local trips = S.BuildRoute(from, dep, count)
     if #trips == 0 then Dispatcher.Chat(ply, "[Dispatcher] Не удалось построить рейс отсюда.") return end
+    Dispatcher.Chat(ply, "[Dispatcher] Ты стоишь: " .. how .. ".")
     local a = S.Assign(c, trips)
     local first = trips[1]
     Dispatcher.Comms.Say(c.id, Format("Маршрут принят: %d рейс(а). Отправление со ст. %s в %s, до ст. %s в %s. График — в консоли.",

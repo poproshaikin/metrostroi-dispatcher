@@ -484,6 +484,20 @@ function Line.OppositePlatform(platform)
     return platform.station.platforms[platform.index == 1 and 2 or 1]
 end
 
+-- Platform the train stands along whichever way its cab faces (GetState's `at`
+-- only knows platforms used in the cab's direction). Returns platform, and
+-- true when the cab faces against the platform's direction of travel.
+function Line.PlatformUnder(st)
+    if not st or not st.onTrack or not build() then return end
+    if st.at and not st.at.siding then return st.at, false end
+    for _, pl in ipairs(cache.platforms) do
+        if pl.siding or pl.path ~= st.path then continue end
+        local lo = math.min(pl.xStart, pl.xEndRaw or pl.xEnd) - STOP_OVERRUN
+        local hi = math.max(pl.xStart, pl.xEndRaw or pl.xEnd) + STOP_OVERRUN
+        if st.x >= lo and st.x <= hi then return pl, pl.dir ~= st.dirPlus end
+    end
+end
+
 -- Distance between two stop marks in metres, if both are on the same track path.
 function Line.Distance(a, b)
     if not a or not b or a.path ~= b.path then return end
