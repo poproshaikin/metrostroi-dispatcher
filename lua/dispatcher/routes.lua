@@ -547,14 +547,48 @@ end)
 --------------------------------------------------------------------------------
 -- dispatcher_chain (chat: !цепочка): the planned chain of routes to the next stop
 --------------------------------------------------------------------------------
-concommand.Add("dispatcher_chain", function(ply)
+-- Target for !цепочка <куда>: a siding by name ("заря т3"), a depot track
+-- ("депо 3"), or a station + platform ("заря 2", "101 1"; platform 1 by default)
+local function targetByText(q)
+    q = Line.Lower(q)
+    for _, sd in ipairs(Line.GetSidings()) do
+        if Line.Lower(sd.name) == q then return sd end
+    end
+    local dn = q:match("^депо%s+(%S+)$")
+    if dn and Dispatcher.Depot then return Dispatcher.Depot.Track(dn) end
+    local words = string.Explode(" ", q)
+    local idx = tonumber(words[#words])
+    if idx and #words > 1 then table.remove(words) end
+    local st = Line.FindStation(table.concat(words, " "))
+    return st and st.platforms[idx or 1]
+end
+
+concommand.Add("dispatcher_chain", function(ply, _, args)
     if not IsValid(ply) then return end
     local c = Line.GetPlayerConsist(ply)
     if not c then Dispatcher.Chat(ply, "[ДЦХ] Сядь в поезд.") return end
-    local _, pl = plannedPath(c)
-    if not pl then Dispatcher.Chat(ply, "[ДЦХ] Нет наряда: следующей остановки нет.") return end
-    if R.Chains[c.id] then R.Chains[c.id].time = 0 end   -- fresh search
-    local chain = R.ChainFor(c, pl, Line.GetState(c))
+    local pl
+    if #args > 0 then
+        pl = targetByText(table.concat(args, " "))
+        if not pl then Dispatcher.Chat(ply, "[ДЦХ] Не знаю такой цели. Примеры: !цепочка заря т3, !цепочка заря 2, !цепочка депо 3") return end
+    else
+        _, pl = plannedPath(c)
+        if not pl then Dispatcher.Chat(ply, "[ДЦХ] Нет наряда. Укажи цель: !цепочка заря т3 | заря 2 | депо 3") return end
+    end
+    if pl.depot and not pl.path then
+        Dispatcher.Chat(ply, "[ДЦХ] Канавы этого депо не в схеме путей: до них цепочка не строится, маршруты — у каждого светофора.") return
+    end
+    local chain
+    if #args > 0 then
+        -- a test target: search directly, do not touch the trip's cached chain
+        local st = Line.GetState(c)
+        local g = G.Get()
+        local P = g and st and st.onTrack and g.paths[st.path.id]
+        chain = P and R.FindChain(P, st.x, st.dirPlus and 1 or -1, goalsFor(pl))
+    else
+        if R.Chains[c.id] then R.Chains[c.id].time = 0 end   -- fresh search
+        chain = R.ChainFor(c, pl, Line.GetState(c))
+    end
     if not chain then
         Dispatcher.Chat(ply, Format("[ДЦХ] До %s цепочка маршрутов не найдена: маршруты будут выбираться у каждого светофора.", pl.title or pl.name or "?"))
         return
