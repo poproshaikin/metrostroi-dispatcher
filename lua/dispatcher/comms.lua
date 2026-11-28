@@ -21,6 +21,7 @@ function Comms.Say(cid, text)
     for _, ply in ipairs(recipients(cid)) do
         Dispatcher.Chat(ply, PREFIX .. text)
         ply:SendLua(Format("surface.PlaySound(%q)", BEEP))
+        hook.Run("Dispatcher_Said", ply, text)   -- the panel's message history
     end
 end
 
@@ -134,6 +135,7 @@ local HELP = {
     "Диспетчер ДЦХ — команды в чат:",
     "  !рейс [N] — взять наряд: N рейсов от текущей платформы (по умолчанию 2, туда и обратно)",
     "  !график — план и факт по станциям (в консоли ~)",
+    "  !панель — окно: график, сообщения ДЦХ, маршрут (повторно — закрыть). Окошко в углу: dispatcher_hud 0/1",
     "  !где — что диспетчер видит про твой поезд (в консоли ~)",
     "  !понял — подтвердить приказ",
     "  !готов — состав принят/готов раньше: отправление через минуту, график сдвигается (из депо, с первой станции, после оборота)",
@@ -229,6 +231,10 @@ hook.Add("PlayerSay", "Dispatcher_ChatCommands", function(ply, text)
     local first = Line.Lower(args[1] or "")
     if first == "!метки" or first == "!marks" then
         ply:ConCommand("dispatcher_marks_toggle")   -- client-side toggle
+        return ""
+    end
+    if first == "!панель" or first == "!panel" then
+        ply:ConCommand("dispatcher_panel")          -- client-side window
         return ""
     end
     local cmd = CHAT[first]

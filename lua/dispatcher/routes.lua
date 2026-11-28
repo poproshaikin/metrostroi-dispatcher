@@ -576,6 +576,15 @@ hook.Add("Dispatcher_Rekey", "Dispatcher_Routes", function(old, new)
     for _, res in pairs(R.Reserved) do if res.cid == old then res.cid = new end end
 end)
 
+-- One step of a chain as text: "ZR16 → в Заря т4 [ZR2+,ZR4+]" / a cab change
+function R.DescribeStep(step)
+    if step.rev then return "стоп в " .. step.rev.name .. ", смена кабины" end
+    local sws = {}
+    for name, pos in SortedPairs(step.r.switches) do sws[#sws + 1] = name .. (pos == "alt" and "-" or "+") end
+    return Format("%s → %s%s", step.S.name or "?", describeTarget(step.S, step.r),
+        #sws > 0 and (" [" .. table.concat(sws, ",") .. "]") or "")
+end
+
 --------------------------------------------------------------------------------
 -- dispatcher_chain (chat: !цепочка): the planned chain of routes to the next stop
 --------------------------------------------------------------------------------
@@ -653,10 +662,6 @@ concommand.Add("dispatcher_chain", function(ply, _, args)
     end
     Dispatcher.Chat(ply, Format("[ДЦХ] Маршрут %s (≈%.0f м).", describeChain(chain, pl), chain.cost))
     for _, step in ipairs(chain.steps) do
-        if step.rev then Dispatcher.Chat(ply, "  стоп в " .. step.rev.name .. ", смена кабины") continue end
-        local sws = {}
-        for name, pos in SortedPairs(step.r.switches) do sws[#sws + 1] = name .. (pos == "alt" and "-" or "+") end
-        Dispatcher.Chat(ply, Format("  %s → %s%s", step.S.name or "?", describeTarget(step.S, step.r),
-            #sws > 0 and (" [" .. table.concat(sws, ",") .. "]") or ""))
+        Dispatcher.Chat(ply, "  " .. R.DescribeStep(step))
     end
 end)

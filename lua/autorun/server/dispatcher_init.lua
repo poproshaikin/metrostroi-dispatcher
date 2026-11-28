@@ -4,6 +4,7 @@
 Dispatcher = Dispatcher or {}
 
 AddCSLuaFile("autorun/client/dispatcher_cl.lua")   -- marks drawn on the client
+AddCSLuaFile("autorun/client/dispatcher_hud_cl.lua")   -- the driver's panel
 
 -- Chat line to a player. A chat message is limited to 255 bytes (and a
 -- Cyrillic letter takes 2), longer ones are silently dropped by the engine:
@@ -59,6 +60,7 @@ local function load()
     include("dispatcher/rescue.lua")
     include("dispatcher/persist.lua")
     include("dispatcher/spawn.lua")
+    include("dispatcher/hud.lua")
     include("dispatcher/debug.lua")
 
     MsgC(Color(120, 200, 255), "[Dispatcher] loaded, map config: ",
