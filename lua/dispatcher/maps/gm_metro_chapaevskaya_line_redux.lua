@@ -1,7 +1,7 @@
 -- Chapaevskaya line (workshop 2944509317): markup exported with !экспорт.
 -- 8 stations 101..108. Platform 1 (path I): 101 -> 108, platform 2 (path II): 108 -> 101.
 -- Data saved on a server in data/dispatcher/ takes priority over this file.
--- Not marked yet: depot tracks (!канава), stop marks (!знак).
+-- Not marked yet: stop marks (!знак).
 return {
     names = {
         [102] = "Чапаевский парк",
@@ -19,7 +19,22 @@ return {
         { name = "Красноярская т4", station = 108, from = 1, path = 18, x = 162.12332568512, dir = true },
     },
 
-    depotTracks = {},
+    -- Depot (behind Заря): both main tracks run on past т3 / т4 into the depot
+    -- throat (signals X1 on path I, X2 on path II, routes X1-D1..D8 / X2-D1..D8).
+    -- The canals themselves are not in the track data: world segments
+    -- start (a, gate side) -> end (b).
+    depotEntry = "101/2",  -- into the depot from Заря, path II (straight on past т4)
+    depotExit = "101/1",   -- out by E1 onto path I to Заря
+    depotTracks = {
+        { name = "1", a = { -5886.61, -7923.08, 546.87 }, b = { -5886.43, -12696.7, 546.79 } },
+        { name = "2", a = { -5620.9, -7944.81, 546.92 }, b = { -5621.2, -12719.04, 546.64 } },
+        { name = "3", a = { -5356.1, -7926.56, 546.72 }, b = { -5356.41, -12712.95, 546.99 } },
+        { name = "4", a = { -5089.51, -7917.09, 546.93 }, b = { -5091.77, -12704.81, 546.76 } },
+        { name = "5", a = { -4827.55, -7921.41, 546.84 }, b = { -4828.49, -12703.3, 546.88 } },
+        { name = "6", a = { -4561.69, -7921.85, 546.99 }, b = { -4562.19, -12708.38, 546.71 } },
+        { name = "7", a = { -4297.43, -7939.63, 546.8 }, b = { -4296.78, -12713.96, 546.79 } },
+        { name = "8", a = { -4031.7, -7910.14, 546.9 }, b = { -4032.15, -12696.35, 546.7 } },
+    },
 
     -- Learned run times between platforms, s (no data yet: 106/1 > 107/1)
     runs = {
