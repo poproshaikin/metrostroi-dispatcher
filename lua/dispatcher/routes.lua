@@ -68,6 +68,10 @@ end
 -- Exception: r.depot, routes the map config lists in depotRoutes (into the depot).
 local function noSignal(r) return not r.target and r.next == "X" and not r.depot end
 
+-- Metrostroi's fallback route of a signal: no next signal and no switches. Its
+-- switch check always passes, later routes override it; it is the "closed" state.
+local function isFallback(r) return (r.next == nil or r.next == "") and next(r.switches) == nil and not r.manual end
+
 -- What is the route's target path (where the train ends up)
 local function targetPath(S, r)
     if r.target then return r.target.path end
@@ -221,14 +225,25 @@ function R.Choose(S, consist)
         if want == "depot" then
             for _, r in ipairs(S.routes) do if r.depot then return r, "plan" end end
         end
-        for _, r in ipairs(S.routes) do
-            local P = targetPath(S, r)
-            if not noSignal(r) and not r.depot and ((want == "depot" and P.kind == "depotlink") or P.id == want) then return r, "plan" end
+        -- Metrostroi's fallback route (no next signal, no switches: it matches
+        -- always and is overridden by any route whose switches stand) is the
+        -- signal's "closed" state, not a way anywhere: never plan with it, or the
+        -- train gets "route set" while the switches stay where they were.
+        -- Of several routes to the wanted path, the one with fewest switches in
+        -- "-" (Заря ZR16: ZR2-4 into т4 rather than ZR2-D on into the depot).
+        local function pick(ok)
+            local best, bestAlt
+            for _, r in ipairs(S.routes) do
+                if noSignal(r) or r.depot or isFallback(r) or not ok(r, targetPath(S, r)) then continue end
+                local alt = 0
+                for _, pos in pairs(r.switches) do if pos == "alt" then alt = alt + 1 end end
+                if not bestAlt or alt < bestAlt then best, bestAlt = r, alt end
+            end
+            return best
         end
-        for _, r in ipairs(S.routes) do
-            local P = targetPath(S, r)
-            if not noSignal(r) and want ~= "depot" and P.reach[want] then return r, "plan" end
-        end
+        local r = pick(function(r, P) return (want == "depot" and P.kind == "depotlink") or P.id == want end)
+            or (want ~= "depot" and pick(function(r, P) return P.reach[want] end))
+        if r then return r, "plan" end
     end
     -- no plan (or it does not go through here): keep what is set by hand, else straight
     for _, r in ipairs(S.routes) do
