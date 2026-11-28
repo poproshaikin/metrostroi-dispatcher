@@ -585,7 +585,10 @@ function S.ReportReady(consist, lead)
     if not a or a.finished then return nil, "нет наряда" end
     local trip = a.trips[a.ti]
     local s = trip.stops[trip.cur or 1]
-    if (trip.cur or 1) ~= 1 or not s or not s.dep or s.factDep then
+    -- at the start of a trip, or standing in the turnover dead end (the last stop
+    -- of a trip, cab changed): leaving it is the start of the next one
+    local start = (trip.cur or 1) == 1 or (s and s.platform.siding and trip.cur == #trip.stops)
+    if not start or not s or not s.dep or s.factDep then
         return nil, "доклад о готовности — перед отправлением в рейс (из депо, с первой станции, после оборота)"
     end
     local now = Line.Now()
