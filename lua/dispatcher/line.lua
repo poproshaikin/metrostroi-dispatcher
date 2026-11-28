@@ -76,14 +76,6 @@ local function build()
             pl.terminal = IsValid(p.ent) and p.ent.PlatformLast or false
             pl.ent      = p.ent
             pl.node     = p.node_end               -- opaque, for Line.TravelTime only
-            -- world ends (direction of travel start -> end), for guessing a siding's station
-            local e = IsValid(p.ent) and p.ent
-            pl.posStart = (e and isvector(e.PlatformStart) and e.PlatformStart) or (p.node_start and p.node_start.pos)
-            pl.posEnd   = (e and isvector(e.PlatformEnd) and e.PlatformEnd) or (p.node_end and p.node_end.pos)
-            if pl.posStart and pl.posEnd and (pl.posEnd - pl.posStart):Dot(
-                (p.node_end and p.node_end.pos or pl.posEnd) - (p.node_start and p.node_start.pos or pl.posStart)) < 0 then
-                pl.posStart, pl.posEnd = pl.posEnd, pl.posStart   -- entity ends given the other way round
-            end
             pl.key      = key                      -- stable id, for saving
             pl.title    = st.name                  -- what to call it in messages
             st.platforms[idx] = pl
@@ -279,20 +271,36 @@ function Line.SameTurnback(a, b)
     return a == b or (a and b and a.siding and b.siding and a.station == b.station and a.from == b.from)
 end
 
--- Platform a train standing in a dead end most likely came from: the nearest
--- platform (within GUESS_RANGE m of its end) that the dead end lies ahead of.
-local GUESS_RANGE = 1500
+-- Platform a train standing in a dead end came from, walking the track graph
+-- back from the cab (against the direction it is facing): along the path, and
+-- at a path end that joins another path, onto that path the way a train comes
+-- from it. The first platform passed by a train running towards the dead end.
+local GUESS_RANGE = 3000   -- m of track to walk back
 function Line.GuessSidingPlatform(st)
-    if not st or not IsValid(st.head) then return end
-    local here = st.head:GetPos()
-    local best, bestD
-    for _, pl in ipairs(cache.platforms or {}) do
-        if pl.siding or not pl.posStart or not pl.posEnd then continue end
-        local ahead = (pl.posEnd - pl.posStart):GetNormalized():Dot(here - pl.posEnd)
-        local d = here:Distance(pl.posEnd) * U2M
-        if ahead > 0 and d < GUESS_RANGE and (not bestD or d < bestD) then best, bestD = pl, d end
+    local G = Dispatcher.Graph
+    local g = G and G.Get()
+    if not g or not st or not st.path then return end
+    local P, x = g.paths[st.path.id], st.x
+    local travel = st.dirPlus and 1 or -1          -- running direction into the dead end
+    local walked = 0
+    for _ = 1, 8 do
+        if not P then return end
+        -- nearest platform behind us on this path, used by trains running our way
+        local best, bestD
+        for _, pl in ipairs(P.platforms) do
+            if pl.siding or pl.dir ~= (travel > 0) then continue end
+            local d = (x - pl.xEnd) * travel        -- how far its stop end is behind us
+            if d >= -STOP_OVERRUN and (not bestD or d < bestD) then best, bestD = pl, d end
+        end
+        if best and walked + bestD <= GUESS_RANGE then return best end
+        -- no platform: on to the end of this path behind us, and over its join
+        local endName = travel > 0 and "start" or "end"
+        local J = P.ends[endName]
+        walked = walked + math.abs(x - (travel > 0 and 0 or P.length))
+        if not J or walked > GUESS_RANGE then return end
+        -- a train on the host running J.facing diverges into this path here
+        P, x, travel = J.host, J.hostX, J.facing
     end
-    return best
 end
 
 -- Mark the current cab position of `consist` as a siding stop mark.
