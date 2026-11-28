@@ -578,6 +578,12 @@ concommand.Add("dispatcher_chain", function(ply, _, args)
     if pl.depot and not pl.path then
         Dispatcher.Chat(ply, "[ДЦХ] Канавы этого депо не в схеме путей: до них цепочка не строится, маршруты — у каждого светофора.") return
     end
+    -- say exactly which target was understood (station platforms by their key)
+    Dispatcher.Chat(ply, Format("[ДЦХ] Цель: %s%s%s", pl.title or pl.name or "?",
+        (pl.key and not pl.siding and not pl.depot) and (" [" .. pl.key .. "]") or "",
+        #args > 0 and "" or " — следующая остановка по наряду"))
+    local under = Line.PlatformUnder(Line.GetState(c))
+    if under == pl then Dispatcher.Chat(ply, "[ДЦХ] Ты уже стоишь на ней.") return end
     local chain
     if #args > 0 then
         -- a test target: search directly, do not touch the trip's cached chain
