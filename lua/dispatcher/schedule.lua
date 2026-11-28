@@ -139,6 +139,25 @@ function S.BuildTurnoverStart(at, depTime)
     return trip, pl, t, rev
 end
 
+-- Start in a turnover dead end `sd` (the train stands there): out of it onto its
+-- departure platform and on along the line, `count` trips. The dead end is the
+-- first stop of the first trip.
+function S.BuildRouteFromSiding(sd, depTime, count)
+    local opp = sd.opposite
+    if not opp then return {} end
+    local first = S.BuildTrip(opp, 0)
+    if not first then return {} end
+    table.insert(first.stops, 1, { platform = sd, arr = Line.Now(), dep = depTime, run = 0 })
+    first.stops[2].run = S.RunTime(sd, opp)
+    S.Recalc(first)
+    local trips = { first }
+    local pl, t, rev = S.AppendTurnover(first)
+    if count > 1 and pl then
+        for _, trip in ipairs(S.BuildRoute(pl, t, count - 1, rev)) do trips[#trips + 1] = trip end
+    end
+    return trips
+end
+
 -- Trip from platform `from` (departing at `depTime`) along the line to `to`
 -- (or to the terminal if `to` is nil).
 function S.BuildTrip(from, depTime, to)
@@ -415,7 +434,8 @@ function S.Assign(consist, trips)
     -- The train is already standing at the first platform
     local st = Line.GetState(consist)
     -- (either way the cab faces: a reversed start stands on it backwards)
-    if st and Line.PlatformUnder(st) == trips[1].stops[1].platform then trips[1].stops[1].factArr = Line.Now() end
+    local under = st and (Line.PlatformUnder(st) or Line.SidingUnder(st))
+    if under and under == trips[1].stops[1].platform then trips[1].stops[1].factArr = Line.Now() end
     S.Assignments[consist.id] = a
     return a
 end

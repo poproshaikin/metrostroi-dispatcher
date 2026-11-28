@@ -498,6 +498,16 @@ function Line.PlatformUnder(st)
     end
 end
 
+-- Marked turnback dead end the train stands in (either way the cab faces:
+-- before or after the cab change), or nil.
+function Line.SidingUnder(st)
+    if not st or not st.onTrack or not build() then return end
+    if st.at and st.at.siding then return st.at end
+    for _, sd in ipairs(cache.sidings or {}) do
+        if sd.path == st.path and math.abs(st.x - sd.xEnd) <= SIDING_ACCEPT + STOP_OVERRUN then return sd end
+    end
+end
+
 -- Distance between two stop marks in metres, if both are on the same track path.
 function Line.Distance(a, b)
     if not a or not b or a.path ~= b.path then return end

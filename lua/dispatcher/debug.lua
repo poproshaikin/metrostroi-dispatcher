@@ -173,12 +173,19 @@ concommand.Add("dispatcher_trip", function(ply, _, args)
 
     -- the platform under the train, and which way the cab faces on it
     local at, reversed = Line.PlatformUnder(st)
-    if not st or not at or not st.stopped then
-        Dispatcher.Chat(ply, "[Dispatcher] Встань на платформе станции (или целиком на канаве в депо) и остановись.") return
+    local sd = not at and Line.SidingUnder(st)
+    if not st or not (at or sd) or not st.stopped then
+        Dispatcher.Chat(ply, "[Dispatcher] Встань на платформе станции, в оборотном тупике или целиком на канаве в депо и остановись.") return
     end
     local dep = math.ceil((Line.Now() + 60) / 30) * 30
     local trips, how
-    if reversed then
+    if sd then
+        -- in a turnover dead end: out of it onto its departure platform
+        if not sd.opposite then Dispatcher.Chat(ply, "[Dispatcher] Не знаю, на какую платформу выезд из этого тупика.") return end
+        trips = S.BuildRouteFromSiding(sd, dep, count)
+        how = Format("тупик %s, выезд на ст. %s, путь %d%s", sd.name, sd.opposite.title, sd.opposite.index,
+            (st.dirPlus == sd.dir) and " (смените кабину)" or "")
+    elseif reversed then
         -- cab facing back along this track: depart from here the other way
         -- (cab already changed on the platform), as after a turn on the platform
         local opp = Line.OppositePlatform(at)
