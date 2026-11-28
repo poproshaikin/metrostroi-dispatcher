@@ -148,6 +148,12 @@ end
 timer.Create("Dispatcher_RouteRelease", 1, 0, function()
     for name, res in pairs(R.Reserved) do
         local c = Line.GetConsist(res.cid)
+        if res.pending then
+            -- held ahead for a planned chain: until the train sets it, gives up the
+            -- chain (R.DropPending), disappears, or a few minutes pass
+            if not c or CurTime() > res.expires then R.Reserved[name] = nil end
+            continue
+        end
         local st = c and Line.GetState(c)
         local passed = not st or not st.onTrack or (st.path == res.sig.path.raw and (st.x - res.sig.x) * res.sig.dir > RESERVE_AFTER)
             or (st.path ~= res.sig.path.raw)
@@ -208,8 +214,175 @@ local function plannedPath(consist)
     end
     if not nxt then return end
     local pl = nxt.platform
-    if pl.depot then return "depot" end
-    return pl.path and pl.path.id
+    if pl.depot then return "depot", pl end
+    return pl.path and pl.path.id, pl
+end
+
+--------------------------------------------------------------------------------
+-- Planning: the whole chain of routes from the train to its next stop
+--
+-- Dijkstra over the track graph, signal by signal, the way the train will have
+-- to go: at each state (path, x, direction) the train obeys the nearest route
+-- signal ahead; each of its routes is an edge to where that route leads:
+--   to a named next signal (r.target, also over ladders missing from the track
+--   data, as at Заря), or for "*" along the path, onto a branch at a join whose
+--   switch the route sets to "-", and on over a branch end into its host path.
+-- Cost: metres, x PLAN_WRONG against the path's normal direction, + a little per
+-- switch in "-" (the straighter of two equal ways). Same search shape as
+-- Rescue.Plan, without cab changes (a trip changes cabs only at stops).
+--------------------------------------------------------------------------------
+local PLAN_RANGE = 8000   -- m of track to search
+local PLAN_WRONG = 2
+local PLAN_ALT   = 5      -- m per switch in "-"
+
+-- Where a "*" route of S leads: the state after it (graph path, x, dir)
+local function followStar(S, r)
+    local P, x, d = S.path, S.x, S.dir
+    for _ = 1, 4 do
+        local J, jd, viaEnd
+        -- a join ahead that diverges our way, its switch set to "-" by the route
+        for _, j in ipairs(P.junctions) do
+            local dd = (j.hostX - x) * d
+            if dd > 0 and dd < 800 and j.facing == d and j.switchName and r.switches[j.switchName] == "alt"
+                and (not jd or dd < jd) then J, jd, viaEnd = j, dd, false end
+        end
+        -- or this path's own end ahead, joined into a host
+        local e = P.ends[d > 0 and "end" or "start"]
+        if e then
+            local dd = ((d > 0 and P.length or 0) - x) * d
+            if dd >= 0 and dd < 1500 and (not jd or dd < jd) then J, jd, viaEnd = e, dd, true end
+        end
+        if not J then break end
+        if viaEnd then
+            -- off the branch into the host: running against the way it diverges
+            P, x, d = J.host, J.hostX, -J.facing
+        else
+            -- onto the branch, away from its joining end
+            P, x, d = J.branch, J.branchX, J.branchEnd == "start" and 1 or -1
+        end
+    end
+    return P, x, d
+end
+
+-- Goals for a planned stop: { {P, x, dir, window} } (reached when passing x
+-- running dir, from window m before it). nil: not on the graph (world depot).
+local function goalsFor(pl)
+    local g = G.Get()
+    if not g or not pl then return end
+    local P = pl.path and g.paths[pl.path.id]
+    if not P then return end
+    if pl.depot then
+        if not pl.xa then return end
+        local xb = pl.xa + pl.sgn * pl.length
+        return { { P = P, x = pl.xa, dir = pl.sgn, window = 0 }, { P = P, x = xb, dir = -pl.sgn, window = 0 } }
+    end
+    return { { P = P, x = pl.xEnd, dir = pl.dir and 1 or -1, window = pl.siding and 80 or (pl.length or 0) } }
+end
+
+-- Chain { steps = { {S, r}... }, cost } from (P, x, d) to one of goals, or nil
+function R.FindChain(P, x, d, goals)
+    if not P or not goals then return end
+    local open, seen = { { P = P, x = x, d = d, cost = 0 } }, {}
+    local guard = 0
+    while #open > 0 and guard < 4000 do
+        guard = guard + 1
+        local bi = 1
+        for i = 2, #open do if open[i].cost < open[bi].cost then bi = i end end
+        local n = table.remove(open, bi)
+        if n.goal then
+            local steps = {}
+            local cur = n.prev
+            while cur do
+                if cur.S then table.insert(steps, 1, { S = cur.S, r = cur.r }) end
+                cur = cur.prev
+            end
+            return { steps = steps, cost = n.cost }
+        end
+        local key = n.P.id .. ":" .. n.d .. ":" .. math.floor(n.x / 5)
+        if seen[key] or n.cost > PLAN_RANGE * PLAN_WRONG then continue end
+        seen[key] = true
+        local nd = G.NormalDir(n.P)
+        local w = (nd == nil or nd == n.d) and 1 or PLAN_WRONG
+
+        -- the route signal the train meets next here
+        local S, sd
+        for _, s in ipairs(n.P.signals) do
+            local dd = (s.x - n.x) * n.d
+            if s.dir == n.d and dd > -1 and isRouteSignal(s) and (not sd or dd < sd) then S, sd = s, dd end
+        end
+        -- a goal before it
+        for _, gl in ipairs(goals) do
+            local gd = (gl.x - n.x) * n.d
+            if gl.P == n.P and gl.dir == n.d and gd >= -gl.window and (not sd or gd <= sd) then
+                open[#open + 1] = { goal = true, cost = n.cost + math.max(gd, 0) * w, prev = n }
+            end
+        end
+        if S then
+            for _, r in ipairs(S.routes) do
+                if noSignal(r) or isFallback(r) or r.depot then continue end
+                local P2, x2, d2
+                if r.target then
+                    -- just before the next signal: it is the one to obey there
+                    P2, x2, d2 = r.target.path, r.target.x - r.target.dir * 2, r.target.dir
+                else
+                    P2, x2, d2 = followStar(S, r)
+                    if P2 == S.path and x2 == S.x then x2 = S.x + d2 * 2 end   -- straight on: past S
+                end
+                local alt = 0
+                for _, pos in pairs(r.switches) do if pos == "alt" then alt = alt + 1 end end
+                open[#open + 1] = { P = P2, x = x2, d = d2, prev = n, S = S, r = r,
+                                    cost = n.cost + math.max(sd, 0) * w + alt * PLAN_ALT }
+            end
+        end
+    end
+end
+
+-- Hold the switches of the chain's later steps for this train (not thrown yet):
+-- another train's route that needs them the other way waits.
+function R.ReserveAhead(cid, chain, from)
+    for i = from + 1, #chain.steps do
+        local step = chain.steps[i]
+        for name, pos in pairs(step.r.switches) do
+            local res = R.Reserved[name]
+            if not res or res.cid == cid then
+                R.Reserved[name] = { cid = cid, pos = pos, sig = step.S, pending = true, expires = CurTime() + 300 }
+            end
+        end
+    end
+end
+
+function R.DropPending(cid)
+    for name, res in pairs(R.Reserved) do
+        if res.pending and res.cid == cid then R.Reserved[name] = nil end
+    end
+end
+
+-- Chain for consist towards its planned stop pl (recomputed every few seconds:
+-- the train moves, other trains take switches)
+R.Chains = R.Chains or {}   -- [cid] = { key, time, chain, told }
+function R.ChainFor(consist, pl, st)
+    if not pl or not st or not st.onTrack then return end
+    local g = G.Get()
+    local P = g and g.paths[st.path.id]
+    if not P then return end
+    local key = pl.key or tostring(pl)
+    local c = R.Chains[consist.id]
+    if c and c.key == key and CurTime() - c.time < 5 then return c.chain end
+    if not c or c.key ~= key then
+        R.DropPending(consist.id)   -- a new stop: the old chain's holds go
+        c = { key = key, told = false }
+        R.Chains[consist.id] = c
+    end
+    c.time, c.chain = CurTime(), R.FindChain(P, st.x, st.dirPlus and 1 or -1, goalsFor(pl))
+    return c.chain
+end
+
+local function describeChain(chain, pl)
+    local parts = {}
+    for _, step in ipairs(chain.steps) do
+        parts[#parts + 1] = (step.S.name or "?") .. ((step.r.name and step.r.name ~= "") and (" (" .. step.r.name .. ")") or "")
+    end
+    return Format("до %s: %s", pl.title or pl.name or "?", table.concat(parts, " → "))
 end
 
 -- The route at S for this train
@@ -218,7 +391,14 @@ function R.Choose(S, consist)
     local forced = Dispatcher.Rescue and Dispatcher.Rescue.RouteFor and Dispatcher.Rescue.RouteFor(S, consist)
     if forced then return forced, "plan" end
     local g = G.Get()
-    local want = plannedPath(consist)
+    local want, pl = plannedPath(consist)
+    -- the planned chain, if the search found one through this signal
+    local chain = pl and R.ChainFor(consist, pl, Line.GetState(consist))
+    if chain then
+        for i, step in ipairs(chain.steps) do
+            if step.S == S then return step.r, "plan", chain, i, pl end
+        end
+    end
     if want then
         -- 1) straight to the wanted path, 2) to a path that can reach it
         -- (routes without a signal after them are never picked: unknown where they go)
@@ -280,11 +460,20 @@ hook.Add("Think", "Dispatcher_AutoRoutes", function()
 
         for _, a in ipairs(ahead) do
             if done[a.S] then continue end
-            local r, why = R.Choose(a.S, c)
+            local r, why, chain, ci, pl = R.Choose(a.S, c)
             if not r then done[a.S] = true continue end
             local ok, err = R.Set(a.S, r, c.id)
             if ok then
                 done[a.S] = true
+                if chain then
+                    -- hold the rest of the way now, and say it once
+                    R.ReserveAhead(c.id, chain, ci)
+                    local cc = R.Chains[c.id]
+                    if cc and not cc.told and #chain.steps > 1 then
+                        cc.told = true
+                        Dispatcher.Comms.Say(c.id, "Маршрут " .. describeChain(chain, pl) .. ".")
+                    end
+                end
                 if why == "plan" or a.S.ent.Routes[r.index].Manual then
                     Dispatcher.Comms.Say(c.id, Format("Маршрут на %s приготовлен (светофор %s).", describeTarget(a.S, r), a.S.name or "?"))
                 end
@@ -353,4 +542,28 @@ end)
 hook.Add("Dispatcher_Rekey", "Dispatcher_Routes", function(old, new)
     R.Done[new], R.Done[old] = R.Done[old], nil
     for _, res in pairs(R.Reserved) do if res.cid == old then res.cid = new end end
+end)
+
+--------------------------------------------------------------------------------
+-- dispatcher_chain (chat: !цепочка): the planned chain of routes to the next stop
+--------------------------------------------------------------------------------
+concommand.Add("dispatcher_chain", function(ply)
+    if not IsValid(ply) then return end
+    local c = Line.GetPlayerConsist(ply)
+    if not c then Dispatcher.Chat(ply, "[ДЦХ] Сядь в поезд.") return end
+    local _, pl = plannedPath(c)
+    if not pl then Dispatcher.Chat(ply, "[ДЦХ] Нет наряда: следующей остановки нет.") return end
+    if R.Chains[c.id] then R.Chains[c.id].time = 0 end   -- fresh search
+    local chain = R.ChainFor(c, pl, Line.GetState(c))
+    if not chain then
+        Dispatcher.Chat(ply, Format("[ДЦХ] До %s цепочка маршрутов не найдена: маршруты будут выбираться у каждого светофора.", pl.title or pl.name or "?"))
+        return
+    end
+    Dispatcher.Chat(ply, Format("[ДЦХ] Маршрут %s (≈%.0f м).", describeChain(chain, pl), chain.cost))
+    for _, step in ipairs(chain.steps) do
+        local sws = {}
+        for name, pos in SortedPairs(step.r.switches) do sws[#sws + 1] = name .. (pos == "alt" and "-" or "+") end
+        Dispatcher.Chat(ply, Format("  %s → %s%s", step.S.name or "?", describeTarget(step.S, step.r),
+            #sws > 0 and (" [" .. table.concat(sws, ",") .. "]") or ""))
+    end
 end)
