@@ -29,6 +29,7 @@ local ACK_TIMEOUT   = 60    -- s, then the order is repeated once
 local MIN_LEAD_DIST = 600   -- m, an order for the very next station needs at least this much warning
 local OVERSPEED_TOL = 2     -- km/h over the limit tolerated
 local OVERSPEED_MAX = 2     -- s over the limit -> violation
+local RESTRICT_GRACE = 25   -- s after a restriction is issued to read it and brake down
 
 O.Active = O.Active or {}   -- [cid] = order
 O.Log = O.Log or {}         -- [cid] = { order, ... } for the shift report
@@ -185,8 +186,12 @@ function O.IssueRestrict(consist, stop, limit, reason)
     if not j or j < 2 or not S.Restrict(trip, stop.platform, limit) then return nil, "not on the current trip" end
     local order = newOrder(consist, "restrict", trip, stop, reason)
     order.limit, order.from, order.over, order.maxSpeed = limit, trip.stops[j - 1], 0, 0
-    return announce(order, Format("На перегоне %s — %s скорость не более %d км/ч. Прибытие на ст. %s по графику в %s.",
-        order.from.platform.title, stop.platform.title, limit, stop.platform.title, T(stop.arr)))
+    order.watchFrom = CurTime() + RESTRICT_GRACE   -- time to read the order and brake
+    local st = Line.GetState(consist)
+    local running = trip.cur == j - 1 and order.from.factDep and st and st.speed > limit
+    return announce(order, Format("На перегоне %s — %s скорость не более %d км/ч.%s Прибытие на ст. %s по графику в %s.",
+        order.from.platform.title, stop.platform.title, limit,
+        running and " Снизить скорость." or "", stop.platform.title, T(stop.arr)))
 end
 
 --------------------------------------------------------------------------------
@@ -356,6 +361,7 @@ timer.Create("Dispatcher_OrderSpeed", 0.5, 0, function()
         local jFrom = indexOf(trip, order.from)
         -- the restricted run: departed from `from`, not yet at the order's stop
         if not jFrom or (trip.cur or 1) ~= jFrom or not order.from.factDep then continue end
+        if CurTime() < (order.watchFrom or 0) then continue end   -- still braking down
         local c = Line.GetConsist(cid)
         local st = c and Line.GetState(c)
         if not st then continue end
