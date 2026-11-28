@@ -76,6 +76,14 @@ local function build()
             pl.terminal = IsValid(p.ent) and p.ent.PlatformLast or false
             pl.ent      = p.ent
             pl.node     = p.node_end               -- opaque, for Line.TravelTime only
+            -- world ends (direction of travel start -> end), for guessing a siding's station
+            local e = IsValid(p.ent) and p.ent
+            pl.posStart = (e and isvector(e.PlatformStart) and e.PlatformStart) or (p.node_start and p.node_start.pos)
+            pl.posEnd   = (e and isvector(e.PlatformEnd) and e.PlatformEnd) or (p.node_end and p.node_end.pos)
+            if pl.posStart and pl.posEnd and (pl.posEnd - pl.posStart):Dot(
+                (p.node_end and p.node_end.pos or pl.posEnd) - (p.node_start and p.node_start.pos or pl.posStart)) < 0 then
+                pl.posStart, pl.posEnd = pl.posEnd, pl.posStart   -- entity ends given the other way round
+            end
             pl.key      = key                      -- stable id, for saving
             pl.title    = st.name                  -- what to call it in messages
             st.platforms[idx] = pl
@@ -271,6 +279,22 @@ function Line.SameTurnback(a, b)
     return a == b or (a and b and a.siding and b.siding and a.station == b.station and a.from == b.from)
 end
 
+-- Platform a train standing in a dead end most likely came from: the nearest
+-- platform (within GUESS_RANGE m of its end) that the dead end lies ahead of.
+local GUESS_RANGE = 1500
+function Line.GuessSidingPlatform(st)
+    if not st or not IsValid(st.head) then return end
+    local here = st.head:GetPos()
+    local best, bestD
+    for _, pl in ipairs(cache.platforms or {}) do
+        if pl.siding or not pl.posStart or not pl.posEnd then continue end
+        local ahead = (pl.posEnd - pl.posStart):GetNormalized():Dot(here - pl.posEnd)
+        local d = here:Distance(pl.posEnd) * U2M
+        if ahead > 0 and d < GUESS_RANGE and (not bestD or d < bestD) then best, bestD = pl, d end
+    end
+    return best
+end
+
 -- Mark the current cab position of `consist` as a siding stop mark.
 -- Returns the siding definition, or nil + error text.
 function Line.AddSiding(consist, name)
@@ -279,7 +303,10 @@ function Line.AddSiding(consist, name)
     if not st.stopped then return nil, "остановись" end
     if st.at and not st.at.siding then return nil, "ты на платформе, а не в тупике" end
     local from = Line.GetMemory(consist).passed
-    if not from or from.siding then return nil, "не знаю, от какой станции этот тупик: сначала проедь её платформу" end
+    -- No memory (train spawned / teleported into the dead end, server restarted):
+    -- the arrival platform is the nearest one whose far end points at us.
+    if not from or from.siding then from = Line.GuessSidingPlatform(st) end
+    if not from then return nil, "не знаю, от какой станции этот тупик: сначала проедь её платформу" end
     name = (name and name ~= "") and name or ("Тупик ст. " .. from.station.name)
     Line._sidingDefs = Line._sidingDefs or {}
     for i = #Line._sidingDefs, 1, -1 do
