@@ -141,12 +141,14 @@ concommand.Add("dispatcher_trip", function(ply, _, args)
     if not IsValid(ply) then return end
     local c = Line.GetPlayerConsist(ply)
     local st = Line.GetState(c)
-    local count = math.Clamp(tonumber(args[1]) or 2, 1, 20)   -- trips from a platform, circles from the depot
+    -- !рейс депо: from here straight into the depot (over the depot entry platform)
+    local toDepot = args[1] and (Line.Lower(args[1]) == "депо" or Line.Lower(args[1]) == "depot")
+    local count = toDepot and 6 or math.Clamp(tonumber(args[1]) or 2, 1, 20)   -- trips from a platform, circles from the depot
 
     -- From the depot: depot track -> line -> back to a depot track
     local D = Dispatcher.Depot
     local ds = c and D and D.State(c)
-    if ds and ds.full then
+    if ds and ds.full and not toDepot then
         local exitPl, entryPl = D.Exit(), D.Entry()
         if not exitPl then
             Dispatcher.Chat(ply, "[Dispatcher] Не знаю, куда выезд из депо. Выедь на линию один раз (первая платформа запомнится) "
@@ -200,6 +202,16 @@ concommand.Add("dispatcher_trip", function(ply, _, args)
             sd and (" через " .. sd.name) or (rev and " с платформы" or ""))
     end
     if #trips == 0 then Dispatcher.Chat(ply, "[Dispatcher] Не удалось построить рейс отсюда.") return end
+    if toDepot then
+        local entryPl = D and D.Entry()
+        local home = D and D.FreeTrack(c)
+        if not entryPl then Dispatcher.Chat(ply, "[Dispatcher] Не знаю, откуда заезд в депо: задай !заезд <станция> <путь>.") return end
+        if not home then Dispatcher.Chat(ply, "[Dispatcher] В депо нет размеченных свободных путей (!канава).") return end
+        if not S.CutAtDepot(trips, entryPl, home) then
+            Dispatcher.Chat(ply, Format("[Dispatcher] Отсюда не доехать до заезда в депо (ст. %s, путь %d).", entryPl.title, entryPl.index)) return
+        end
+        how = how .. Format(", в депо через %s (путь %d) на путь %s", entryPl.title, entryPl.index, home.name)
+    end
     Dispatcher.Chat(ply, "[Dispatcher] Ты стоишь: " .. how .. ".")
     local a = S.Assign(c, trips)
     local first = trips[1]

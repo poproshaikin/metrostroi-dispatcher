@@ -258,6 +258,22 @@ function S.BuildDepotRoute(from, exitPl, count, home, entryPl)
     return trips
 end
 
+-- Shorten trips so the shift ends in the depot: the first time they come to
+-- the depot entry platform, the rest goes and that trip ends on depot track
+-- `home`. Returns trips, or nil if they never reach the entry.
+function S.CutAtDepot(trips, entryPl, home)
+    for i, trip in ipairs(trips) do
+        for j, s in ipairs(trip.stops) do
+            if s.platform == entryPl then
+                for k = #trip.stops, j + 1, -1 do trip.stops[k] = nil end
+                for k = #trips, i + 1, -1 do trips[k] = nil end
+                S.EndAtDepot(trip, home)
+                return trips
+            end
+        end
+    end
+end
+
 -- Make `trip` end on depot track `home` instead of a turnover.
 function S.EndAtDepot(trip, home)
     while #trip.stops > 2 and (trip.stops[#trip.stops].platform.siding or trip.stops[#trip.stops].platform.depot) do
