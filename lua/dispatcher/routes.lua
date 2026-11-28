@@ -87,7 +87,7 @@ end
 local function placeAt(P, x, dir)
     for _, sd in ipairs(Line.GetSidings()) do
         if sd.path and sd.path.id == P.id and sd.xEnd and math.abs(sd.xEnd - x) < 400 then
-            if not dir or ((sd.dir and 1 or -1) == dir and (sd.xEnd - x) * dir > -20) then return sd.name end
+            if not dir or ((sd.dir and 1 or -1) == dir and (sd.xEnd - x) * dir > -20) then return sd.name, true end
         end
     end
     local best, bestD
@@ -102,7 +102,10 @@ local function placeAt(P, x, dir)
 end
 
 local function describeTarget(S, r)
-    if r.target then return placeAt(r.target.path, r.target.x, r.target.dir) .. ", светофор " .. (r.target.name or "?") end
+    if r.target then
+        local where, isSiding = placeAt(r.target.path, r.target.x, r.target.dir)
+        return (isSiding and "в " or "на ") .. where .. ", до светофора " .. (r.target.name or "?")
+    end
     if r.depot then return "в депо (без светофора)" end
     if noSignal(r) then return "без светофора впереди" end
     -- "*": on along this path, to the next platform in the signal's direction
@@ -424,6 +427,9 @@ function R.Choose(S, consist)
         for i, step in ipairs(chain.steps) do
             if step.S == S then return step.r, "plan", chain, i, pl end
         end
+        -- the chain reaches the stop without this signal: it stands beyond the
+        -- stop (V2 behind the Заря т4 mark). Leave it, nothing to set for it now.
+        return nil, "set"
     end
     if want then
         -- 1) straight to the wanted path, 2) to a path that can reach it
@@ -501,11 +507,11 @@ hook.Add("Think", "Dispatcher_AutoRoutes", function()
                     end
                 end
                 if why == "plan" or a.S.ent.Routes[r.index].Manual then
-                    Dispatcher.Comms.Say(c.id, Format("Маршрут на %s приготовлен (светофор %s).", describeTarget(a.S, r), a.S.name or "?"))
+                    Dispatcher.Comms.Say(c.id, Format("Светофор %s: маршрут %s приготовлен.", a.S.name or "?", describeTarget(a.S, r)))
                 end
             elseif not a.S.waitTold then
                 a.S.waitTold = CurTime()
-                Dispatcher.Comms.Say(c.id, Format("Светофор %s: маршрут на %s пока не готов — %s. Ожидайте.",
+                Dispatcher.Comms.Say(c.id, Format("Светофор %s: маршрут %s пока не готов — %s. Ожидайте.",
                     a.S.name or "?", describeTarget(a.S, r), err))
             elseif CurTime() - a.S.waitTold > 30 then
                 a.S.waitTold = nil
@@ -561,8 +567,8 @@ concommand.Add("dispatcher_route", function(ply, _, args)
     local done = R.Done[c.id] or {}
     R.Done[c.id] = done
     done[S] = true   -- the automatic one must not overrule a manual choice
-    Dispatcher.Comms.Say(c.id, ok and Format("Маршрут на %s приготовлен (светофор %s).", describeTarget(S, pick), S.name or "?")
-        or Format("Маршрут на %s приготовить нельзя: %s.", describeTarget(S, pick), err))
+    Dispatcher.Comms.Say(c.id, ok and Format("Светофор %s: маршрут %s приготовлен.", S.name or "?", describeTarget(S, pick))
+        or Format("Маршрут %s приготовить нельзя: %s.", describeTarget(S, pick), err))
 end)
 
 hook.Add("Dispatcher_Rekey", "Dispatcher_Routes", function(old, new)

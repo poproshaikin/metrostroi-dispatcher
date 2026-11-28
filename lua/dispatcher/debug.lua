@@ -115,19 +115,63 @@ local function devStr(d)
     return Format("%+d s", math.Round(d))
 end
 
+-- pad to n characters (UTF-8 aware: a Cyrillic letter is 2 bytes)
+local function pad(s, n)
+    local len = utf8.len(s) or #s
+    return len >= n and s or (s .. string.rep(" ", n - len))
+end
+
+local function stopName(s)
+    local pl = s.platform
+    if pl.siding or pl.depot then return pl.title end
+    return Format("%s (%s)", pl.title, pl.index == 1 and "I" or "II")
+end
+
+-- One line about a trip: what it is, from where to where, when
+local function tripTitle(n, trip)
+    local first, last = trip.stops[1], trip.stops[#trip.stops]
+    local real = {}
+    for _, s in ipairs(trip.stops) do
+        if not s.platform.siding and not s.platform.depot then real[#real + 1] = s end
+    end
+    local what
+    if #real <= 1 and last.platform.siding then
+        what = "оборот через " .. last.platform.title
+    elseif first.platform.depot then
+        what = Format("выход из депо: %s → %s", first.platform.title, real[#real] and real[#real].platform.title or "?")
+    elseif last.platform.depot then
+        what = Format("%s → %s, заход в депо", real[1] and real[1].platform.title or "?", last.platform.title)
+    else
+        what = Format("%s → %s, %d ост.", real[1].platform.title, real[#real].platform.title, #real - 1)
+        if last.platform.siding then what = what .. ", оборот через " .. last.platform.title end
+    end
+    local t1, t2 = first.dep, last.dep or last.arr
+    return Format("Рейс %d · %s · %s–%s", n, what, t1 and Line.FormatTime(t1, false) or "?", t2 and Line.FormatTime(t2, false) or "?")
+end
+
 local function printTimetable(ply, a)
+    local first, lastTrip = a.trips[1], a.trips[#a.trips]
+    local lastStop = lastTrip.stops[#lastTrip.stops]
+    out(ply, Format("Наряд: %d рейс(а), %s – %s. Время — по станционным часам; > — где вы сейчас.",
+        #a.trips, T(first.stops[1].dep or first.stops[1].arr), T(lastStop.dep or lastStop.arr)))
     for ti, trip in ipairs(a.trips) do
-        out(ply, Format("== Trip %d%s%s", trip.id, ti == a.ti and "  <- current" or "", trip.done and "  (done)" or ""))
+        local mark = trip.done and "  ✓ выполнен" or (ti == a.ti and "  ← текущий" or "")
+        out(ply, "")
+        out(ply, tripTitle(ti, trip) .. mark)
         for j, s in ipairs(trip.stops) do
-            local flags = (s.skip and " SKIP" or "") .. (s.missed and " MISSED" or "") .. (s.shortDwell and " SHORT-DWELL" or "")
-                .. (s.hold and Format(" HOLD+%ds", s.hold) or "") .. (s.restricted and Format(" LIMIT %d", s.restricted) or "")
-            out(ply, Format("  %s %-22s arr %s %-7s dep %s %-7s run %3ds%s%s",
-                (ti == a.ti and j == trip.cur) and ">" or " ",
-                s.platform.title,
-                s.arr and T(s.arr) or "--:--:--", s.factArr and s.arr and devStr(s.factArr - s.arr) or "",
-                s.dep and T(s.dep) or "--:--:--", s.factDep and s.dep and devStr(s.factDep - s.dep) or "",
-                s.run, flags,
-                s.stopError and Format("  stop %+.1f m", s.stopError) or ""))
+            local here = (ti == a.ti and j == trip.cur) and ">" or " "
+            local arr = (j == 1 or not s.arr) and pad("", 8 + 8) or
+                (T(s.arr) .. pad(s.factArr and (" " .. devStr(s.factArr - s.arr)) or "", 8))
+            local dep = s.dep and (T(s.dep) .. pad(s.factDep and (" " .. devStr(s.factDep - s.dep)) or "", 8)) or pad("", 16)
+            local notes = {}
+            if s.platform.siding then notes[#notes + 1] = "смена кабины" end
+            if s.skip then notes[#notes + 1] = "без остановки" end
+            if s.missed then notes[#notes + 1] = "ПРОПУЩЕНА" end
+            if s.shortDwell then notes[#notes + 1] = "короткая стоянка" end
+            if s.hold then notes[#notes + 1] = Format("задержка +%d с", s.hold) end
+            if s.restricted then notes[#notes + 1] = Format("ограничение %d км/ч", s.restricted) end
+            if s.stopError and math.abs(s.stopError) > 1 then notes[#notes + 1] = Format("знак %+.1f м", s.stopError) end
+            out(ply, Format(" %s %s приб %s отпр %s %s", here, pad(stopName(s), 22), arr, dep, table.concat(notes, ", ")))
         end
     end
 end
