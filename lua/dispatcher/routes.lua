@@ -27,6 +27,7 @@ local RESERVE_AFTER = 150   -- m: a reservation is released once the train is th
 
 R.Reserved = R.Reserved or {}   -- [switchName] = { cid, pos ("main"|"alt"), sig }
 R.Done = R.Done or {}           -- [cid] = { [signal] = true }: routes already set on this approach
+R.DoneKey = R.DoneKey or {}     -- [cid] = key of the next stop R.Done was made for
 
 --------------------------------------------------------------------------------
 -- Helpers
@@ -482,6 +483,11 @@ hook.Add("Think", "Dispatcher_AutoRoutes", function()
     for _, c in ipairs(Line.GetConsists()) do
         local st = Line.GetState(c)
         if not st or not IsValid(st.driver) then continue end
+        -- a new next stop (timetable taken, stop reached, turnback order): what was
+        -- decided at the signals ahead no longer holds, decide again
+        local _, pl = plannedPath(c)
+        local key = pl and (pl.key or tostring(pl)) or "none"
+        if R.DoneKey[c.id] ~= key then R.Done[c.id], R.DoneKey[c.id] = nil, key end
         local done = R.Done[c.id] or {}
         R.Done[c.id] = done
         local ahead = R.SignalsAhead(st, AUTO_DIST)
