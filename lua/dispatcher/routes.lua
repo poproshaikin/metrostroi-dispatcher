@@ -279,8 +279,11 @@ local function goalsFor(pl)
     return { { P = P, x = pl.xEnd, dir = pl.dir and 1 or -1, window = pl.siding and 80 or (pl.length or 0) } }
 end
 
--- Chain { steps = { {S, r}... }, cost } from (P, x, d) to one of goals, or nil
-function R.FindChain(P, x, d, goals)
+-- Chain { steps = { {S, r} | {rev = siding}... }, cost } from (P, x, d) to one
+-- of goals, or nil. opts.reverse: the train may also change cabs in a marked
+-- dead end on the way ({rev = siding} step), for a target behind a turnover.
+local PLAN_REV = 300   -- m: a cab change in a dead end
+function R.FindChain(P, x, d, goals, opts)
     if not P or not goals then return end
     local open, seen = { { P = P, x = x, d = d, cost = 0 } }, {}
     local guard = 0
@@ -293,7 +296,8 @@ function R.FindChain(P, x, d, goals)
             local steps = {}
             local cur = n.prev
             while cur do
-                if cur.S then table.insert(steps, 1, { S = cur.S, r = cur.r }) end
+                if cur.S then table.insert(steps, 1, { S = cur.S, r = cur.r })
+                elseif cur.rev then table.insert(steps, 1, { rev = cur.rev }) end
                 cur = cur.prev
             end
             return { steps = steps, cost = n.cost }
@@ -309,6 +313,17 @@ function R.FindChain(P, x, d, goals)
         for _, s in ipairs(n.P.signals) do
             local dd = (s.x - n.x) * n.d
             if s.dir == n.d and dd > -1 and isRouteSignal(s) and (not sd or dd < sd) then S, sd = s, dd end
+        end
+        -- a dead end before it: change cabs there and go back
+        if opts and opts.reverse then
+            for _, sdg in ipairs(Line.GetSidings()) do
+                local sdir = sdg.dir and 1 or -1
+                local gd = sdg.path == n.P.raw and (sdg.xEnd - n.x) * n.d
+                if gd and sdir == n.d and gd >= -40 and (not sd or gd <= sd) then
+                    open[#open + 1] = { P = n.P, x = sdg.xEnd, d = -n.d, prev = n, rev = sdg,
+                                        cost = n.cost + math.max(gd, 0) * w + PLAN_REV }
+                end
+            end
         end
         -- a goal before it
         for _, gl in ipairs(goals) do
@@ -342,6 +357,7 @@ end
 function R.ReserveAhead(cid, chain, from)
     for i = from + 1, #chain.steps do
         local step = chain.steps[i]
+        if step.rev then break end   -- holds end at a cab change
         for name, pos in pairs(step.r.switches) do
             local res = R.Reserved[name]
             if not res or res.cid == cid then
@@ -380,6 +396,10 @@ end
 local function describeChain(chain, pl)
     local parts = {}
     for _, step in ipairs(chain.steps) do
+        if step.rev then
+            parts[#parts + 1] = "смена кабины в " .. step.rev.name
+            continue
+        end
         parts[#parts + 1] = (step.S.name or "?") .. ((step.r.name and step.r.name ~= "") and (" (" .. step.r.name .. ")") or "")
     end
     return Format("до %s: %s", pl.title or pl.name or "?", table.concat(parts, " → "))
@@ -590,7 +610,7 @@ concommand.Add("dispatcher_chain", function(ply, _, args)
         local st = Line.GetState(c)
         local g = G.Get()
         local P = g and st and st.onTrack and g.paths[st.path.id]
-        chain = P and R.FindChain(P, st.x, st.dirPlus and 1 or -1, goalsFor(pl))
+        chain = P and R.FindChain(P, st.x, st.dirPlus and 1 or -1, goalsFor(pl), { reverse = true })
     else
         if R.Chains[c.id] then R.Chains[c.id].time = 0 end   -- fresh search
         chain = R.ChainFor(c, pl, Line.GetState(c))
@@ -621,6 +641,7 @@ concommand.Add("dispatcher_chain", function(ply, _, args)
     end
     Dispatcher.Chat(ply, Format("[ДЦХ] Маршрут %s (≈%.0f м).", describeChain(chain, pl), chain.cost))
     for _, step in ipairs(chain.steps) do
+        if step.rev then Dispatcher.Chat(ply, "  стоп в " .. step.rev.name .. ", смена кабины") continue end
         local sws = {}
         for name, pos in SortedPairs(step.r.switches) do sws[#sws + 1] = name .. (pos == "alt" and "-" or "+") end
         Dispatcher.Chat(ply, Format("  %s → %s%s", step.S.name or "?", describeTarget(step.S, step.r),
