@@ -432,10 +432,10 @@ end
 -- Lowercase for Cyrillic too (string.lower only handles ASCII)
 function Line.Lower(s)
     s = string.lower(s)
-    return (s:gsub("\208([\144-\175])", function(c)          -- А..Я
-        local b = c:byte() + 32
-        if b < 176 then return "\208" .. string.char(b) end   -- А..П -> а..п
-        return "\209" .. string.char(b - 64)                  -- Р..Я -> р..я
+    return (s:gsub("\208([\144-\175])", function(c)          -- А..Я (D0 90..AF)
+        local b = c:byte()
+        if b < 160 then return "\208" .. string.char(b + 32) end   -- А..П -> а..п (D0 B0..BF)
+        return "\209" .. string.char(b - 32)                       -- Р..Я -> р..я (D1 80..8F)
     end):gsub("\208\129", "\209\145"))                        -- Ё -> ё
 end
 
