@@ -43,27 +43,11 @@ local function switchPos(name)
     return (sw:GetSignal() ~= 0) and "alt" or "main", sw
 end
 
--- Positions of every car (for "is something on this switch")
-local function carPositions()
-    local list = {}
-    for _, c in ipairs(Line.GetConsists()) do
-        for _, w in ipairs(c.wagons) do
-            list[#list + 1] = { pos = w:GetPos(), cid = c.id, half = (w:OBBMaxs().x - w:OBBMins().x) / 2, ent = w }
-        end
-    end
-    return list
-end
-
-local function switchOccupied(sw, cars)
-    local p = sw:GetPos()
-    for _, c in ipairs(cars) do
-        -- distance from the switch to the car's centre line segment
-        local fwd = c.ent:GetForward()
-        local rel = p - c.pos
-        local along = math.Clamp(rel:Dot(fwd), -c.half, c.half)
-        if (rel - fwd * along):Length() * U2M < SWITCH_BUSY then return true end
-    end
-    return false
+-- Is a car on the switch? Along the track, on every path the switch joins
+-- (the host at the join, the branch at its end): not world distance, so a train
+-- on a parallel track or on another level does not count.
+local function switchOccupied(sw)
+    return G.SwitchOccupied(sw, SWITCH_BUSY) ~= nil
 end
 
 -- Does the route already stand (switches in place, a manual route opened)?
@@ -132,14 +116,13 @@ end
 -- Returns true, or false + reason
 function R.Set(S, r, cid)
     if R.IsSet(S, r) then return true end
-    local cars = carPositions()
     for name, want in pairs(r.switches) do
         local cur, sw = switchPos(name)
         if not sw then return false, "нет стрелки " .. name end
         if cur ~= want then
             local res = R.Reserved[name]
             if res and res.cid ~= cid and res.pos ~= want then return false, "стрелка " .. name .. " занята маршрутом другого поезда" end
-            if switchOccupied(sw, cars) then return false, "на стрелке " .. name .. " стоит поезд" end
+            if switchOccupied(sw) then return false, "на стрелке " .. name .. " стоит поезд" end
         end
     end
     -- close the signal's other MANUAL route first (it stays "opened" otherwise).
@@ -175,11 +158,9 @@ end)
 -- switch thrown under its middle cars and derails. Keep every "-" switch with a
 -- car near it from returning.
 timer.Create("Dispatcher_SwitchHold", 0.5, 0, function()
-    local cars
     for _, sw in ipairs(ents.FindByClass("gmod_track_switch")) do
         if sw.AlternateTrack then
-            cars = cars or carPositions()
-            if switchOccupied(sw, cars) then sw.LastSignalTime = CurTime() end
+            if switchOccupied(sw) then sw.LastSignalTime = CurTime() end
         end
     end
 end)
@@ -187,7 +168,7 @@ end)
 -- A switch that moved with a car on it: say so in the console (diagnostics)
 hook.Add("MetrostroiChangedSwitch", "Dispatcher_SwitchWatch", function(sw, alt)
     if not IsValid(sw) then return end
-    if switchOccupied(sw, carPositions()) then
+    if switchOccupied(sw) then
         MsgC(Color(255, 120, 80), Format("[Dispatcher] Стрелка %s переведена на %s под поездом!\n", sw.Name or "?", alt and "-" or "+"))
     end
 end)

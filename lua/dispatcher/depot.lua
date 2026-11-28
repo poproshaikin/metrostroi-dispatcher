@@ -6,8 +6,11 @@
 -- marks: start (A) and end (B), set in game with !канава <путь> начало|конец.
 -- The cab end of the driven wagon is the reference point when marking.
 --
+-- When a depot IS in the track data (the marks stand on one Metrostroi path), the
+-- track is that path between the two marks' x, and everything is along it.
+--
 -- A consist is "on" a track when both its ends are on the segment (±DEPOT_TOL
--- along it, < LATERAL from its axis). Events reuse the Line hooks:
+-- along it, < LATERAL from its axis; or on its path between the marks). Events reuse the Line hooks:
 --   Dispatcher_Arrive (consist, nil, track)            whole train on the track, stopped
 --   Dispatcher_Depart (consist, nil, track, moveTime)  moved and left it
 -- Track objects are Platform-like: depot = true, key, name, title, station = Line.DepotStation.
@@ -77,6 +80,15 @@ function D.Tracks()
             t.u = d:GetNormalized()
             t.mid = (a + b) / 2
         end
+        -- both marks on the same Metrostroi track path: work along it (path + x),
+        -- the world segment stays only for depots that are not in the track data
+        local pa, pb = def["a_track"], def["b_track"]
+        local raw = pa and pb and pa.path == pb.path and Metrostroi.Paths and Metrostroi.Paths[pa.path]
+        t.path, t.xa, t.sgn = nil, nil, nil
+        if t.complete and raw then
+            t.path, t.xa, t.sgn = raw, pa.x, pb.x >= pa.x and 1 or -1
+            t.length = math.abs(pb.x - pa.x)
+        end
         built[#built + 1] = t
     end
     builtVersion = D._version or 0
@@ -98,6 +110,7 @@ function D.Mark(consist, name, which)
     for _, t in ipairs(data.tracks) do if t.name == name then def = t end end
     if not def then def = { name = name }; table.insert(data.tracks, def) end
     def[which] = arr(D.CabEnd(st.head))
+    def[which .. "_track"] = st.onTrack and st.path and st.path.id and { path = st.path.id, x = math.Round(st.x, 2) } or nil
     save()
     return def
 end
@@ -147,8 +160,27 @@ local function project(t, p)
     return along * U2M
 end
 
+-- Along-track coordinate (metres from A) of a car end on a track-data depot track
+local function trackX(t, w, ex)
+    for _, c in ipairs(Metrostroi.GetPositionOnTrack(w:LocalToWorld(Vector(ex, 0, 0)), w:GetAngles()) or {}) do
+        if c.path == t.path then return (c.x - t.xa) * t.sgn end
+    end
+end
+
 -- Span of the consist along track t: lo, hi (metres from A), or nil if any end is off it
 local function span(consist, t)
+    if t.path then
+        local lo, hi
+        for _, w in ipairs(consist.wagons) do
+            for _, ex in ipairs({ w:OBBMins().x, w:OBBMaxs().x }) do
+                local x = trackX(t, w, ex)
+                if not x then return end
+                lo = lo and math.min(lo, x) or x
+                hi = hi and math.max(hi, x) or x
+            end
+        end
+        return lo, hi
+    end
     local lo, hi
     for _, w in ipairs(consist.wagons) do
         for _, ex in ipairs({ w:OBBMins().x, w:OBBMaxs().x }) do
@@ -169,7 +201,8 @@ function D.State(consist)
     local best
     for _, t in ipairs(tracks) do
         if not t.complete then continue end
-        if pos:Distance(t.mid) > t.len / 2 + 300 / U2M then continue end
+        -- cheap pre-filter for world-segment tracks only
+        if not t.path and pos:Distance(t.mid) > t.len / 2 + 300 / U2M then continue end
         local lo, hi = span(consist, t)
         if lo and hi >= -DEPOT_TOL and lo <= t.length + DEPOT_TOL then
             local full = lo >= -DEPOT_TOL and hi <= t.length + DEPOT_TOL

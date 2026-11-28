@@ -22,7 +22,7 @@
 local Line = Dispatcher.Line
 local G = Dispatcher.Graph or {}
 Dispatcher.Graph = G
-G.VERSION = 7 -- bump when the graph's structure changes (rebuilds a cached one after a reload)
+G.VERSION = 8 -- bump when the graph's structure changes (rebuilds a cached one after a reload)
 
 local U2M = 0.01905
 local SWITCH_RADIUS = 50   -- m: a switch this close to a junction belongs to it
@@ -40,17 +40,24 @@ local function horiz(v) return Vector(v.x, v.y, 0):GetNormalized() end
 --------------------------------------------------------------------------------
 -- Build
 --------------------------------------------------------------------------------
-local function findSwitch(hostPath, hostX, worldPos)
+-- Track position of a switch entity: Metrostroi's own, or found from where it stands
+local function switchTrackPos(sw)
+    local tp = sw.TrackPosition
+    if tp and tp.path then return tp end
+    local cands = Metrostroi.GetPositionOnTrack(sw:GetPos(), sw:GetAngles()) or {}
+    return cands[1]
+end
+G.SwitchTrackPos = switchTrackPos
+
+-- The switch of the join of `branch` (at branchX) into `host` (at hostX):
+-- the one standing on either of the two paths, nearest along it
+local function findSwitch(host, hostX, branch, branchX)
     local best, bestD
     for _, sw in ipairs(ents.FindByClass("gmod_track_switch")) do
-        local tp = sw.TrackPosition
-        local d
-        if tp and tp.path == hostPath then
-            d = math.abs(tp.x - hostX)
-        else
-            d = sw:GetPos():Distance(worldPos) * U2M
-        end
-        if d <= SWITCH_RADIUS and (not bestD or d < bestD) then best, bestD = sw, d end
+        local tp = switchTrackPos(sw)
+        local d = tp and ((tp.path == host and math.abs(tp.x - hostX))
+                       or (tp.path == branch and math.abs(tp.x - branchX)))
+        if d and d <= SWITCH_RADIUS and (not bestD or d < bestD) then best, bestD = sw, d end
     end
     return best
 end
@@ -84,7 +91,7 @@ function G.Build()
                 local leave = endName == "start" and dirAt(path, 1) or -dirAt(path, #path - 1)
                 local hdir = dirAt(H.raw, hostNode.id or 1)
                 local facing = horiz(leave):Dot(horiz(hdir)) >= 0 and 1 or -1
-                local sw = findSwitch(H.raw, hostX, node.pos)
+                local sw = findSwitch(H.raw, hostX, path, endName == "start" and 0 or P.length)
                 local J = {
                     host = H, hostX = hostX, branch = P, branchEnd = endName,
                     branchX = endName == "start" and 0 or P.length, facing = facing,
@@ -99,6 +106,23 @@ function G.Build()
     end
     for _, P in pairs(g.paths) do
         table.sort(P.junctions, function(a, b) return a.hostX < b.hostX end)
+    end
+
+    -- Where each switch is on the track: its own position, and both sides of
+    -- every join it serves (host at hostX, branch at its end)
+    g.switchPoints = {}
+    for _, sw in ipairs(ents.FindByClass("gmod_track_switch")) do
+        local pts = {}
+        local tp = switchTrackPos(sw)
+        if tp then pts[1] = { path = tp.path, x = tp.x } end
+        g.switchPoints[sw] = pts
+    end
+    for _, J in ipairs(g.junctions) do
+        local pts = IsValid(J.switch) and g.switchPoints[J.switch]
+        if pts then
+            pts[#pts + 1] = { path = J.host.raw, x = J.hostX }
+            pts[#pts + 1] = { path = J.branch.raw, x = J.branchX }
+        end
     end
 
     -- Platforms and sidings on paths
@@ -247,6 +271,27 @@ function G.Get()
         nextCheck = CurTime() + 5
     end
     return G.g
+end
+
+-- Track points of a switch: { {path = raw, x}, ... } (empty if it is not on the track)
+function G.SwitchPoints(sw)
+    local g = G.Get()
+    if not g or not IsValid(sw) then return {} end
+    local pts = g.switchPoints[sw]
+    if not pts then   -- spawned after the graph was built
+        local tp = switchTrackPos(sw)
+        pts = tp and { { path = tp.path, x = tp.x } } or {}
+        g.switchPoints[sw] = pts
+    end
+    return pts
+end
+
+-- Car standing within `radius` m (along the track) of switch `sw`: its span, or nil
+function G.SwitchOccupied(sw, radius, exceptCid)
+    for _, p in ipairs(G.SwitchPoints(sw)) do
+        local s = Line.CarOn(p.path, p.x - radius, p.x + radius, exceptCid)
+        if s then return s end
+    end
 end
 
 --------------------------------------------------------------------------------

@@ -655,6 +655,46 @@ function Line.GetState(consist)
     return st
 end
 
+--------------------------------------------------------------------------------
+-- Cars on the track: where every car stands in track terms (raw path + x, m),
+-- for "is something on this stretch / switch" without world distances.
+--   { { cid, wagon, path, lo, hi }, ... }  one entry per path a car is on;
+--   a car across a join has one entry per side (that end only: lo == hi).
+--------------------------------------------------------------------------------
+local spansCache, spansTime = nil, 0
+function Line.CarSpans()
+    if spansCache and CurTime() - spansTime < 0.25 then return spansCache end
+    local list = {}
+    for _, c in ipairs(Line.GetConsists()) do
+        for _, w in ipairs(c.wagons) do
+            local ends = {}   -- [path] = { x... }
+            for _, ex in ipairs({ w:OBBMins().x, w:OBBMaxs().x }) do
+                local cands = Metrostroi.GetPositionOnTrack(w:LocalToWorld(Vector(ex, 0, 0)), w:GetAngles()) or {}
+                for _, p in ipairs(cands) do
+                    -- same rule as GetState: a parallel track is ~200 units further away
+                    if p.distance > cands[1].distance + 100 then break end
+                    ends[p.path] = ends[p.path] or {}
+                    table.insert(ends[p.path], p.x)
+                end
+            end
+            for path, xs in pairs(ends) do
+                list[#list + 1] = { cid = c.id, wagon = w, path = path,
+                                    lo = math.min(unpack(xs)), hi = math.max(unpack(xs)) }
+            end
+        end
+    end
+    spansCache, spansTime = list, CurTime()
+    return list
+end
+
+-- First car (other than consist `exceptCid`) on raw `path` within [x1, x2] m: its span, or nil
+function Line.CarOn(path, x1, x2, exceptCid)
+    if x1 > x2 then x1, x2 = x2, x1 end
+    for _, s in ipairs(Line.CarSpans()) do
+        if s.path == path and s.cid ~= exceptCid and s.hi >= x1 and s.lo <= x2 then return s end
+    end
+end
+
 function Line.GetPlayerState(ply)
     return Line.GetState(Line.GetPlayerConsist(ply))
 end

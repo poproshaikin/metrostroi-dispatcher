@@ -134,34 +134,41 @@ local function bend(path, x1, x2)
     return worst
 end
 
-local function switchPositions()
-    local list = {}
-    for _, e in ipairs(ents.FindByClass("prop_door_rotating")) do
-        local n = e:GetName()
-        if n:find("switch") or n:find("swh") or n:find("swit") then list[#list + 1] = e:GetPos() end
+-- Where switches / joins are on raw `path` (x, m), from the track graph: every
+-- switch standing on it or serving a join of it, and joins without a switch
+local function switchXs(path)
+    local G = Dispatcher.Graph
+    local g = G and G.Get()
+    local xs = {}
+    if not g then return xs end
+    for _, sw in ipairs(ents.FindByClass("gmod_track_switch")) do
+        for _, p in ipairs(G.SwitchPoints(sw)) do
+            if p.path == path then xs[#xs + 1] = p.x end
+        end
     end
-    for _, e in ipairs(ents.FindByClass("gmod_track_switch")) do list[#list + 1] = e:GetPos() end
-    return list
+    local P = g.paths[path.id]
+    if P then
+        for _, J in ipairs(P.junctions) do xs[#xs + 1] = J.hostX end
+        if P.ends.start then xs[#xs + 1] = 0 end
+        if P.ends["end"] then xs[#xs + 1] = P.length end
+    end
+    return xs
 end
 
--- Is the stretch [x1, x2] of `path` a good place: straight, no switches, no trains
-local SWITCH_CLEAR = 60 / U2M      -- units
-local TRAIN_CLEAR  = 150 / U2M
-local MAX_BEND     = 2             -- degrees over the whole train
+-- Is the stretch [x1, x2] of `path` a good place: straight, no switches, no trains.
+-- All along the track (m): a train on a parallel track does not get in the way.
+local SWITCH_CLEAR = 60     -- m
+local TRAIN_CLEAR  = 150    -- m
+local MAX_BEND     = 2      -- degrees over the whole train
 
-local function goodStretch(path, x1, x2, switches, trainPoints)
+local function goodStretch(path, x1, x2, switches)
     if x1 > x2 then x1, x2 = x2, x1 end
     if x1 < 5 or x2 > path.length - 5 then return false, "конец пути" end
     if bend(path, x1, x2) > MAX_BEND then return false, "кривая" end
-    for x = x1, x2, 10 do
-        local p = SP.TrackAt(path, x)
-        for _, s in ipairs(switches) do
-            if p:DistToSqr(s) < SWITCH_CLEAR * SWITCH_CLEAR then return false, "стрелка" end
-        end
-        for _, t in ipairs(trainPoints) do
-            if p:DistToSqr(t) < TRAIN_CLEAR * TRAIN_CLEAR then return false, "поезд" end
-        end
+    for _, x in ipairs(switches or {}) do
+        if x > x1 - SWITCH_CLEAR and x < x2 + SWITCH_CLEAR then return false, "стрелка" end
     end
+    if Line.CarOn(path, x1 - TRAIN_CLEAR, x2 + TRAIN_CLEAR) then return false, "поезд" end
     return true
 end
 
@@ -433,11 +440,7 @@ function SP.SpawnBrokenAhead(consist, opts)
 
     local path, s = st.path, st.dirPlus and 1 or -1
     local L = trainLength(consist)
-    local switches = switchPositions()
-    local trainPoints = {}
-    for _, c in ipairs(Line.GetConsists()) do
-        for _, w in ipairs(c.wagons) do trainPoints[#trainPoints + 1] = w:GetPos() end
-    end
+    local switches = switchXs(path)
 
     local xFront, why
     if opts.station then
@@ -453,7 +456,7 @@ function SP.SpawnBrokenAhead(consist, opts)
             end
         end
         if best then
-            local ok, r = goodStretch(path, best.pl.xEnd, best.pl.xEnd - s * L, {}, trainPoints)
+            local ok, r = goodStretch(path, best.pl.xEnd, best.pl.xEnd - s * L, nil)
             if ok then xFront = best.pl.xEnd else why = r end
         end
     else
@@ -462,7 +465,7 @@ function SP.SpawnBrokenAhead(consist, opts)
         for d = start, to, 10 do
             local xTail = st.x + s * d
             local xF = xTail + s * L
-            local ok, r = goodStretch(path, xTail, xF, switches, trainPoints)
+            local ok, r = goodStretch(path, xTail, xF, switches)
             if ok and not onPlatform(path, xTail, xF) then xFront = xF break end
             why = r
         end
