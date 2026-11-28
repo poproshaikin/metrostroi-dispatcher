@@ -179,7 +179,29 @@ concommand.Add("dispatcher_trip", function(ply, _, args)
     end
     local dep = math.ceil((Line.Now() + 60) / 30) * 30
     local trips, how
-    if sd then
+
+    -- !рейс депо [путь]: where in the depot, and over which platform
+    local entryPl, home
+    if toDepot then
+        entryPl = D and D.Entry()
+        if not entryPl then Dispatcher.Chat(ply, "[Dispatcher] Не знаю, откуда заезд в депо: задай !заезд <станция> <путь>.") return end
+        if args[2] then
+            home = D.Track(args[2])
+            if not home or not home.complete then Dispatcher.Chat(ply, "[Dispatcher] В депо нет размеченного пути " .. args[2] .. " (!канавы).") return end
+            if D.Occupied(home, c) then Dispatcher.Chat(ply, "[Dispatcher] Путь " .. home.name .. " в депо занят.") return end
+        else
+            home = D.FreeTrack(c)
+            if not home then Dispatcher.Chat(ply, "[Dispatcher] В депо нет размеченных свободных путей (!канава).") return end
+        end
+    end
+
+    if sd and toDepot and sd.station == entryPl.station and sd.from == entryPl.index then
+        -- a dead end of the depot entry: on into the depot from here, same cab
+        -- (Заря т3/т4: the depot lies beyond them)
+        trips = { S.BuildSidingToDepot(sd, dep, home) }
+        how = Format("тупик %s: дальше в депо на путь %s, кабину не менять", sd.name, home.name)
+        toDepot = false   -- already ends in the depot
+    elseif sd then
         -- in a turnover dead end: out of it onto its departure platform
         if not sd.opposite then Dispatcher.Chat(ply, "[Dispatcher] Не знаю, на какую платформу выезд из этого тупика.") return end
         trips = S.BuildRouteFromSiding(sd, dep, count)
@@ -210,10 +232,6 @@ concommand.Add("dispatcher_trip", function(ply, _, args)
     end
     if #trips == 0 then Dispatcher.Chat(ply, "[Dispatcher] Не удалось построить рейс отсюда.") return end
     if toDepot then
-        local entryPl = D and D.Entry()
-        local home = D and D.FreeTrack(c)
-        if not entryPl then Dispatcher.Chat(ply, "[Dispatcher] Не знаю, откуда заезд в депо: задай !заезд <станция> <путь>.") return end
-        if not home then Dispatcher.Chat(ply, "[Dispatcher] В депо нет размеченных свободных путей (!канава).") return end
         if not S.CutAtDepot(trips, entryPl, home) then
             Dispatcher.Chat(ply, Format("[Dispatcher] Отсюда не доехать до заезда в депо (ст. %s, путь %d).", entryPl.title, entryPl.index)) return
         end

@@ -158,6 +158,16 @@ function S.BuildRouteFromSiding(sd, depTime, count)
     return trips
 end
 
+-- From a dead end straight on into the depot (the depot lies beyond it):
+-- the dead end, then depot track `home`.
+function S.BuildSidingToDepot(sd, depTime, home)
+    local trip = { stops = { { platform = sd, arr = Line.Now(), dep = depTime, run = 0 } } }
+    S.EndAtDepot(trip, home)
+    tripCounter = tripCounter + 1
+    trip.id = tripCounter
+    return trip
+end
+
 -- Trip from platform `from` (departing at `depTime`) along the line to `to`
 -- (or to the terminal if `to` is nil).
 function S.BuildTrip(from, depTime, to)
