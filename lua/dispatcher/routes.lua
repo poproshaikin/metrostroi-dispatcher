@@ -591,6 +591,26 @@ concommand.Add("dispatcher_chain", function(ply, _, args)
     end
     if not chain then
         Dispatcher.Chat(ply, Format("[ДЦХ] До %s цепочка маршрутов не найдена: маршруты будут выбираться у каждого светофора.", pl.title or pl.name or "?"))
+        -- where the search started and what it looked for, to tell why
+        local st = Line.GetState(c)
+        local goals = goalsFor(pl) or {}
+        if st and st.onTrack then
+            Dispatcher.Chat(ply, Format("[ДЦХ]   поезд: путь #%d, x=%.0f, движение %s", st.path.id, st.x, st.dirPlus and "+" or "-"))
+            local dir = st.dirPlus and 1 or -1
+            for _, gl in ipairs(goals) do
+                local note = ""
+                if gl.P.id == st.path.id and gl.dir == dir then
+                    local gd = (gl.x - st.x) * dir
+                    note = gd < -gl.window and Format(" — она ПОЗАДИ, %.0f м", -gd) or Format(" — впереди %.0f м", gd)
+                end
+                Dispatcher.Chat(ply, Format("[ДЦХ]   цель: путь #%d, x=%.0f, движение %s, длина %.0f%s",
+                    gl.P.id, gl.x, gl.dir > 0 and "+" or "-", gl.window, note))
+            end
+            local ahead = R.SignalsAhead(st, 3000)
+            if ahead[1] then
+                Dispatcher.Chat(ply, Format("[ДЦХ]   ближайший маршрутный светофор впереди: %s через %.0f м", ahead[1].S.name or "?", ahead[1].dist))
+            end
+        end
         return
     end
     Dispatcher.Chat(ply, Format("[ДЦХ] Маршрут %s (≈%.0f м).", describeChain(chain, pl), chain.cost))
