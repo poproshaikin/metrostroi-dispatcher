@@ -271,36 +271,82 @@ function Line.SameTurnback(a, b)
     return a == b or (a and b and a.siding and b.siding and a.station == b.station and a.from == b.from)
 end
 
--- Platform a train standing in a dead end came from, walking the track graph
--- back from the cab (against the direction it is facing): along the path, and
--- at a path end that joins another path, onto that path the way a train comes
--- from it. The first platform passed by a train running towards the dead end.
-local GUESS_RANGE = 3000   -- m of track to walk back
+-- Platform a train standing in a dead end came from: search the track graph
+-- back from the cab (against the direction it is facing), over every way a
+-- train could have come onto each stretch:
+--   * straight along the path;
+--   * from a branch joining it behind us (a crossover into the middle of the
+--     path, as behind Заря: path II -> crossover -> dead end on path I);
+--   * at the path's own end, from the path it joins;
+--   * from a signal route ending at a signal behind us (ladders that are not
+--     in the track data, as at Некрасовка).
+-- The nearest platform (by track distance) of a train running our way wins.
+local GUESS_RANGE = 3000   -- m of track to search back
 function Line.GuessSidingPlatform(st)
     local G = Dispatcher.Graph
     local g = G and G.Get()
-    if not g or not st or not st.path then return end
-    local P, x = g.paths[st.path.id], st.x
-    local travel = st.dirPlus and 1 or -1          -- running direction into the dead end
-    local walked = 0
-    for _ = 1, 8 do
-        if not P then return end
-        -- nearest platform behind us on this path, used by trains running our way
-        local best, bestD
+    if not g or not st or not st.path or not g.paths[st.path.id] then return end
+    local best, bestD
+    local seen = {}
+    local queue = { { P = g.paths[st.path.id], x = st.x, travel = st.dirPlus and 1 or -1, walked = 0 } }
+    local function push(P, x, travel, walked)
+        if P and walked <= GUESS_RANGE and (not bestD or walked < bestD) then
+            queue[#queue + 1] = { P = P, x = x, travel = travel, walked = walked }
+        end
+    end
+    local steps = 0
+    while #queue > 0 and steps < 200 do
+        steps = steps + 1
+        -- nearest first
+        local bi = 1
+        for i = 2, #queue do if queue[i].walked < queue[bi].walked then bi = i end end
+        local n = table.remove(queue, bi)
+        local P, x, travel, walked = n.P, n.x, n.travel, n.walked
+        local key = P.id .. ":" .. travel .. ":" .. math.floor(x / 10)
+        if seen[key] then continue end
+        seen[key] = true
+
+        -- behind = how far a point at px is behind us on this path (>= 0)
+        local function behind(px) return (x - px) * travel end
+
+        -- platforms behind us, used by trains running our way
         for _, pl in ipairs(P.platforms) do
             if pl.siding or pl.dir ~= (travel > 0) then continue end
-            local d = (x - pl.xEnd) * travel        -- how far its stop end is behind us
-            if d >= -STOP_OVERRUN and (not bestD or d < bestD) then best, bestD = pl, d end
+            local d = behind(pl.xEnd)
+            if d >= -STOP_OVERRUN then
+                d = walked + math.max(d, 0)
+                if d <= GUESS_RANGE and (not bestD or d < bestD) then best, bestD = pl, d end
+            end
         end
-        if best and walked + bestD <= GUESS_RANGE then return best end
-        -- no platform: on to the end of this path behind us, and over its join
+
+        -- branches joining this path behind us: a train coming off a branch onto
+        -- the host runs against J.facing (J.facing is the way that diverges INTO it)
+        for _, J in ipairs(P.junctions) do
+            local d = behind(J.hostX)
+            if d > 0 and -J.facing == travel then
+                -- on the branch it was running towards its joining end
+                push(J.branch, J.branchX, J.branchEnd == "start" and -1 or 1, walked + d)
+            end
+        end
+
+        -- this path's own end behind us, joined to another path
         local endName = travel > 0 and "start" or "end"
         local J = P.ends[endName]
-        walked = walked + math.abs(x - (travel > 0 and 0 or P.length))
-        if not J or walked > GUESS_RANGE then return end
-        -- a train on the host running J.facing diverges into this path here
-        P, x, travel = J.host, J.hostX, J.facing
+        if J then
+            push(J.host, J.hostX, J.facing, walked + math.abs(x - (travel > 0 and 0 or P.length)))
+        end
+
+        -- signal routes that end at a signal behind us governing our direction:
+        -- the train came from the route's start signal
+        for _, L in ipairs(g.links or {}) do
+            local T = L.to
+            if T.path == P and T.dir == travel and L.from.path ~= P then
+                local d = behind(T.x)
+                if d >= 0 then push(L.from.path, L.from.x, L.from.dir, walked + d) end
+            end
+        end
     end
+    return best
 end
 
 -- Mark the current cab position of `consist` as a siding stop mark.
