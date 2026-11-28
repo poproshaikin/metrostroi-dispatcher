@@ -132,6 +132,14 @@ function I.JudgeSignal(S, consist)
     local occ, _, first = Metrostroi.IsTrackOccupied(e.Node, tp.x, tp.forward, e.ARSOnly and "ars" or "light")
     if not occ then
         if e.Occupied then return true, "ложная занятость (неисправность рельсовой цепи)" end
+        -- out of a turnover dead end: maps often give no code there (Перловская
+        -- PL3: "0" until 6 free blocks ahead) — the way is free, let it go
+        for _, sd in ipairs(Line.GetSidings()) do
+            local st = Line.GetState(consist)
+            if st and sd.path == st.path and sd.xEnd and math.abs(sd.xEnd - st.x) < SIDING_ZONE then
+                return true, "выезд из оборотного тупика, путь свободен"
+            end
+        end
         return false, "светофор не запрещающий — следуйте по его показанию"
     end
     local c = consistOf(first)
