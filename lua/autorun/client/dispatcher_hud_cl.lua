@@ -22,9 +22,11 @@ local state, stateAt = nil, 0     -- last corner state, CurTime() it came
 local messages = {}               -- { {time, text} }, newest last
 local tt = nil                    -- last timetable data
 local frame                       -- the big window
+local layoutSec                   -- second the corner layout was built for (nil: rebuild)
 
 net.Receive("Dispatcher_HUD", function()
     state, stateAt = util.JSONToTable(net.ReadString()), CurTime()
+    layoutSec = nil   -- rebuild the corner window on the next frame
 end)
 
 net.Receive("Dispatcher_Msg", function()
@@ -56,26 +58,49 @@ local function hhmm(t) return os.date("!%H:%M:%S", math.floor(t)) end
 --------------------------------------------------------------------------------
 local W, PAD = 330, 10
 
--- text cut to the width (UTF-8 safe)
+-- Text cut to the width with "…" (UTF-8 safe). Binary search over characters,
+-- and remembered: the same lines come back every second.
+local fitCache = {}
 local function fit(text, font, w)
+    local key = font .. "\1" .. text
+    local hit = fitCache[key]
+    if hit then return hit end
     surface.SetFont(font)
-    if surface.GetTextSize(text) <= w then return text end
-    local n = utf8.len(text) or #text
-    while n > 1 do
-        n = n - 1
-        local s = utf8.sub and utf8.sub(text, 1, n) or text:sub(1, utf8.offset(text, n + 1) - 1)
-        if surface.GetTextSize(s .. "…") <= w then return s .. "…" end
+    local out = text
+    if surface.GetTextSize(text) > w then
+        local lo, hi = 1, (utf8.len(text) or #text) - 1
+        local function prefix(n) return text:sub(1, (utf8.offset(text, n + 1) or (#text + 1)) - 1) .. "…" end
+        out = prefix(1)
+        while lo <= hi do
+            local mid = math.floor((lo + hi) / 2)
+            local p = prefix(mid)
+            if surface.GetTextSize(p) <= w then out, lo = p, mid + 1 else hi = mid - 1 end
+        end
     end
-    return text
+    if table.Count(fitCache) > 300 then fitCache = {} end
+    fitCache[key] = out
+    return out
 end
 
-hook.Add("HUDPaint", "Dispatcher_HUD", function()
-    if not cvHud:GetBool() or not state or CurTime() - stateAt > 3 then return end
-    local s = state
-    local rows = {}   -- { text, font, color }
-    local function add(text, font, color) rows[#rows + 1] = { text, font or "DispHUD", color or C.text } end
+local lineH = {}
+local function fontHeight(font)
+    if not lineH[font] then
+        surface.SetFont(font)
+        local _, th = surface.GetTextSize("Ag")
+        lineH[font] = th + 2
+    end
+    return lineH[font]
+end
 
-    local head = Format("ДЦХ · Рейс %d/%d", s.ti or 0, s.tn or 0)
+-- The corner window's rows, built once a second (texts change at most that often)
+local layout
+local function buildLayout()
+    local s = state
+    local rows = {}   -- { text, font, color, h }
+    local function add(text, font, color)
+        font = font or "DispHUD"
+        rows[#rows + 1] = { fit(text, font, W - 2 * PAD), font, color or C.text, fontHeight(font) }
+    end
     if s.finished then
         add("Смена окончена", "DispHUD_Big")
         add("Отчёт — в чате. Новый наряд: !рейс", "DispHUD_Small", C.dim)
@@ -94,8 +119,7 @@ hook.Add("HUDPaint", "Dispatcher_HUD", function()
                 if s.after then add("Далее: " .. s.after, "DispHUD_Small", C.dim) end
             else
                 add("След.: " .. s.stop, "DispHUD_Big")
-                local d = s.dev or 0
-                local tol = s.tol or 15
+                local d, tol = s.dev or 0, s.tol or 15
                 local txt, col
                 if math.abs(d) <= tol then txt, col = "по графику", C.ok
                 elseif d > 0 then txt, col = "опоздание " .. mmss(d), C.late
@@ -110,25 +134,25 @@ hook.Add("HUDPaint", "Dispatcher_HUD", function()
         end
     end
     add("!панель — график и сообщения", "DispHUD_Small", Color(120, 128, 140))
+    local h = 26 + PAD * 2
+    for _, r in ipairs(rows) do h = h + r[4] end
+    layout = { rows = rows, h = h, head = Format("ДЦХ · Рейс %d/%d", s.ti or 0, s.tn or 0), clock = hhmm(now()) }
+end
 
-    -- layout
-    local h = 26 + PAD
-    for _, r in ipairs(rows) do
-        surface.SetFont(r[2])
-        local _, th = surface.GetTextSize("Ag")
-        r.h = th + 2
-        h = h + r.h
-    end
-    h = h + PAD
+hook.Add("HUDPaint", "Dispatcher_HUD", function()
+    if not cvHud:GetBool() or not state or CurTime() - stateAt > 3 then return end
+    local sec = math.floor(CurTime())
+    if layoutSec ~= sec or not layout then buildLayout() layoutSec = sec end
+    local L = layout
     local x, y = ScrW() - W - 20, 20
-    draw.RoundedBox(6, x, y, W, h, C.bg)
+    draw.RoundedBox(6, x, y, W, L.h, C.bg)
     draw.RoundedBoxEx(6, x, y, W, 26, C.head, true, true, false, false)
-    draw.SimpleText(head, "DispHUD_Bold", x + PAD, y + 13, C.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-    draw.SimpleText(hhmm(now()), "DispHUD_Bold", x + W - PAD, y + 13, C.text, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+    draw.SimpleText(L.head, "DispHUD_Bold", x + PAD, y + 13, C.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+    draw.SimpleText(L.clock, "DispHUD_Bold", x + W - PAD, y + 13, C.text, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
     local cy = y + 26 + PAD
-    for _, r in ipairs(rows) do
-        draw.SimpleText(fit(r[1], r[2], W - 2 * PAD), r[2], x + PAD, cy, r[3])
-        cy = cy + r.h
+    for _, r in ipairs(L.rows) do
+        draw.SimpleText(r[1], r[2], x + PAD, cy, r[3])
+        cy = cy + r[4]
     end
 end)
 
