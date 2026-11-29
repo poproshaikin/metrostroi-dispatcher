@@ -327,3 +327,34 @@ local function openPanel()
 end
 
 concommand.Add("dispatcher_panel", openPanel)
+
+--------------------------------------------------------------------------------
+-- Station interval clocks: while the dispatcher marks one ("DCX_Dep" = CurTime of
+-- the departure of the train standing there), it counts down to the departure
+-- instead of up from the last train. The clock's own Think still runs first
+-- (it builds its digit models); only the digits are overridden.
+--------------------------------------------------------------------------------
+local function patchClock()
+    local stored = scripted_ents.GetStored("gmod_track_clock_interval")
+    local ENT = stored and stored.t
+    if not ENT or ENT.DCX_Patched or not ENT.Think then return ENT ~= nil end
+    local orig = ENT.Think
+    ENT.Think = function(self, ...)
+        local ret = orig(self, ...)
+        local dep = self:GetNW2Float("DCX_Dep", 0)
+        if dep > 0 and self.Digits then
+            local left = math.Clamp(math.ceil(dep - CurTime()), 0, 9 * 60 + 59)
+            local d = { math.floor(left / 60), math.floor((left % 60) / 10), left % 10 }
+            for i = 1, 3 do
+                if IsValid(self.Digits[i]) then self.Digits[i]:SetSkin(d[i]) end
+            end
+        end
+        return ret
+    end
+    ENT.DCX_Patched = true
+    return true
+end
+hook.Add("InitPostEntity", "Dispatcher_ClockCountdown", function()
+    if not patchClock() then timer.Simple(5, patchClock) end
+end)
+patchClock()   -- after a reload
