@@ -157,9 +157,19 @@ function R.Set(S, r, cid)
     if last and last.Manual and ent.LastOpenedRoute ~= r.index then
         pcall(ent.CloseRoute, ent, ent.LastOpenedRoute)
     end
+    -- reserve first: the switches this throws must not look like "thrown by
+    -- someone else" to the watch below
+    local before = {}
+    for name, want in pairs(r.switches) do
+        before[name] = R.Reserved[name]
+        R.Reserved[name] = { cid = cid, pos = want, sig = S, key = R.DoneKey[cid] }
+    end
     local ok = pcall(ent.OpenRoute, ent, r.index)
-    if not ok then return false, "светофор не принял маршрут" end
-    for name, want in pairs(r.switches) do R.Reserved[name] = { cid = cid, pos = want, sig = S, key = R.DoneKey[cid] } end
+    if not ok then
+        for name, old in pairs(before) do R.Reserved[name] = old end
+        for name in pairs(r.switches) do if not before[name] then R.Reserved[name] = nil end end
+        return false, "светофор не принял маршрут"
+    end
     hook.Run("Dispatcher_RouteSet", cid, S, r)
     return true
 end
@@ -200,6 +210,18 @@ hook.Add("MetrostroiChangedSwitch", "Dispatcher_SwitchWatch", function(sw, alt)
     if not IsValid(sw) then return end
     if switchOccupied(sw) then
         MsgC(Color(255, 120, 80), Format("[Dispatcher] Стрелка %s переведена на %s под поездом!\n", sw.Name or "?", alt and "-" or "+"))
+    end
+    -- a switch of a route set for a train, thrown the other way by someone else
+    -- (the map's automatic turnover, a station panel, another player): the route
+    -- is broken — tell the driver at once, and let the dispatcher decide again
+    local name = sw.Name
+    local res = name and R.Reserved[name]
+    local pos = alt and "alt" or "main"
+    if res and not res.pending and res.pos ~= pos then
+        R.Reserved[name] = nil
+        if R.Done[res.cid] and res.sig then R.Done[res.cid][res.sig] = nil end
+        Dispatcher.Comms.Say(res.cid, Format("Стой! Стрелка %s переведена не диспетчером (%s), маршрут светофора %s разобран. Без нового маршрута его не проезжать.",
+            name, alt and "в минус" or "в плюс", res.sig and res.sig.name or "?"))
     end
 end)
 

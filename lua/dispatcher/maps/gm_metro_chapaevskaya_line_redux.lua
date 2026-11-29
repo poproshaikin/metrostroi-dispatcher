@@ -19,6 +19,14 @@ return {
         { name = "Красноярская т4", station = 108, from = 1, path = 18, x = 162.12332568512, dir = true },
     },
 
+    -- The stations' own automatic turnover sends trains into т4 (by default only
+    -- that one is on): plan the same dead end while it is free
+    turnbackPrefer = {
+        [101] = "Заря т4",
+        [106] = "Токоями т4",
+        [108] = "Красноярская т4",
+    },
+
     -- Depot (behind Заря): entered from the turnover dead ends, straight on past
     -- their stop marks — V2 (right behind т4, route DEPOT2, ZRAO4-) and V1 (right
     -- behind т3, DEPOT1, ZRAO3-). Past them the depot is not in the track data.

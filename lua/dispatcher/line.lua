@@ -241,6 +241,15 @@ end
 function Line.SidingFor(platform, exceptConsist)
     local list = Line.SidingsFor(platform)
     if #list <= 1 then return list[1] end
+    -- the map's own automatic turnover sends trains to one dead end (Чапаевская:
+    -- т4): plan the same one while it is free, or the two fight over the switches
+    -- (map config turnbackPrefer[station id] = siding name)
+    local want = ((Dispatcher.MapConfig or {}).turnbackPrefer or {})[platform.station.id]
+    if want then
+        for _, sd in ipairs(list) do
+            if sd.name == want and not Line.SidingBusy(sd, exceptConsist) then return sd end
+        end
+    end
     Line._sidingTurn = (Line._sidingTurn or 0) + 1
     for i = 0, #list - 1 do
         local sd = list[(Line._sidingTurn + i) % #list + 1]
