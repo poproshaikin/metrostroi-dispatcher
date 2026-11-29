@@ -32,8 +32,13 @@ return {
     },
     -- The way to each canal, signal by signal (from V2 behind т4). Canal 5 is
     -- from a real run; 6..8 are the same way with the other P2 route (P2-Dn),
-    -- not driven yet. Canals 1..4 go through P1 — unknown, routes by hand.
+    -- not driven yet. Canals 1..4: M10 straight to P1 (M10-P1), then P1-Dn —
+    -- from the route names and targets in the map data, not driven yet.
     depotWays = {
+        ["1"] = { { "V2", "DEPOT2" }, { "M4", "M4-M10" }, { "M10", "M10-P1" }, { "P1", "P1-D1" } },
+        ["2"] = { { "V2", "DEPOT2" }, { "M4", "M4-M10" }, { "M10", "M10-P1" }, { "P1", "P1-D2" } },
+        ["3"] = { { "V2", "DEPOT2" }, { "M4", "M4-M10" }, { "M10", "M10-P1" }, { "P1", "P1-D3" } },
+        ["4"] = { { "V2", "DEPOT2" }, { "M4", "M4-M10" }, { "M10", "M10-P1" }, { "P1", "P1-D4" } },
         ["5"] = { { "V2", "DEPOT2" }, { "M4", "M4-M10" }, { "M10", "M10-M14" }, { "M14", "M14-P2" }, { "P2", "P2-D5" } },
         ["6"] = { { "V2", "DEPOT2" }, { "M4", "M4-M10" }, { "M10", "M10-M14" }, { "M14", "M14-P2" }, { "P2", "P2-D6" } },
         ["7"] = { { "V2", "DEPOT2" }, { "M4", "M4-M10" }, { "M10", "M10-M14" }, { "M14", "M14-P2" }, { "P2", "P2-D7" } },
