@@ -209,56 +209,30 @@ hook.Add("Dispatcher_Said", "Dispatcher_HUD", function(ply, text)
 end)
 
 --------------------------------------------------------------------------------
--- Station interval clocks: countdown to the departure
+-- Platform departure board (ПУИ, gmod_track_pui): countdown to the departure
 --
--- While a train with a timetable stands at a platform waiting for its departure,
--- the interval clock of that platform (gmod_track_clock_interval nearest to the
--- train's head) gets "DCX_Dep" = CurTime() of the departure; the client (in
--- dispatcher_hud_cl.lua) then shows the countdown instead of the interval.
--- CurTime, not the line clock: it is the same on the server and the clients.
+-- Metrostroi drives the board from its platform: while a train boards there the
+-- platform runs a boarding timer (at least 20 s) and shows it, lighting the lamp
+-- 8 s before the end and announcing the departure. While a train with a
+-- timetable stands at its stop, the dispatcher sets that timer to the planned
+-- departure: board, lamp and announcement follow the timetable (late: minus).
 --------------------------------------------------------------------------------
-local cvClock = CreateConVar("dispatcher_clock_countdown", "1", FCVAR_ARCHIVE,
-    "Show the countdown to departure on the platform's interval clock")
-local CLOCK_RANGE = 250 / 0.01905   -- units from the train's head
-local clockOf = {}                  -- [cid] = clock entity counting for that train
+local cvBoard = CreateConVar("dispatcher_clock_countdown", "1", FCVAR_ARCHIVE,
+    "Platform departure board (ПУИ) counts down to the timetable departure")
 
-local function nearestClock(pos)
-    local best, bestD
-    for _, e in ipairs(ents.FindByClass("gmod_track_clock_interval")) do
-        local d = e:GetPos():DistToSqr(pos)
-        if d < CLOCK_RANGE * CLOCK_RANGE and (not bestD or d < bestD) then best, bestD = e, d end
-    end
-    return best
-end
-
-local function release(cid)
-    local e = clockOf[cid]
-    if IsValid(e) then e:SetNW2Float("DCX_Dep", 0) end
-    clockOf[cid] = nil
-end
-
-timer.Create("Dispatcher_ClockCountdown", 1, 0, function()
-    local seen = {}
-    if cvClock:GetBool() then
-        for cid, a in pairs(S.Assignments) do
-            local trip = a.trips[a.ti]
-            local s = trip and not a.finished and trip.stops[trip.cur or 1]
-            local c = s and Line.GetConsist(cid)
+timer.Create("Dispatcher_ClockCountdown", 0.5, 0, function()
+    if not cvBoard:GetBool() then return end
+    for cid, a in pairs(S.Assignments) do
+        local trip = a.trips[a.ti]
+        local s = trip and not a.finished and trip.stops[trip.cur or 1]
+        local pe = s and s.platform.ent
+        -- the platform has its train boarding (its own timer runs), departure ahead
+        if IsValid(pe) and pe.Timer and s.dep and not s.factDep and not s.platform.siding then
+            local c = Line.GetConsist(cid)
             local st = c and Line.GetState(c)
-            -- standing at the stop's platform (not a dead end, not the depot), departure ahead
-            if st and st.stopped and s.dep and not s.factDep and not s.platform.siding and not s.platform.depot
-                and Line.PlatformUnder(st) == s.platform then
-                local e = clockOf[cid]
-                if not IsValid(e) then
-                    e = nearestClock(st.head:GetPos())
-                    if e then clockOf[cid] = e end
-                end
-                if IsValid(e) then
-                    e:SetNW2Float("DCX_Dep", CurTime() + (s.dep - Line.Now()))
-                    seen[cid] = true
-                end
+            if st and st.stopped and Line.PlatformUnder(st) == s.platform then
+                pe.Timer = CurTime() + (s.dep - Line.Now())
             end
         end
     end
-    for cid in pairs(clockOf) do if not seen[cid] then release(cid) end end
 end)
