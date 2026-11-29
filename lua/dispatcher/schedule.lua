@@ -118,12 +118,14 @@ function S.AppendTurnover(trip)
     if not sd then
         return opposite, last.arr + cvTurn:GetInt()
     end
-    last.dwell = cvUnload:GetInt()
+    -- (into a dead end reached backwards: a cab change at the platform first)
+    last.dwell = cvUnload:GetInt() + (sd.reverseIn and cvCab:GetInt() or 0)
     trip.stops[#trip.stops + 1] = { platform = sd, run = S.RunTime(last.platform, sd), dwell = cvCab:GetInt() }
     S.Recalc(trip)
     local s = trip.stops[#trip.stops]
     -- out of the siding to the opposite platform: about as long as the way in
-    return sd.opposite or opposite, s.dep + s.run + 20 + cvDwell:GetInt()
+    -- (onto it from its far end: another cab change there)
+    return sd.opposite or opposite, s.dep + s.run + 20 + cvDwell:GetInt() + (sd.reverseOut and cvCab:GetInt() or 0)
 end
 
 -- Start on the arrival side of a terminal (the train came in and stands there
@@ -327,7 +329,7 @@ local function nextDepAfter(trip)
     local last = trip.stops[#trip.stops]
     if last.depotEnd then return end
     if last.platform.siding then
-        return last.dep and (last.dep + last.run + 20 + cvDwell:GetInt())
+        return last.dep and (last.dep + last.run + 20 + cvDwell:GetInt() + (last.platform.reverseOut and cvCab:GetInt() or 0))
     end
     if last.platform.turnHere then return last.arr + cvUnload:GetInt() + cvCab:GetInt() end
     return last.arr + cvTurn:GetInt()

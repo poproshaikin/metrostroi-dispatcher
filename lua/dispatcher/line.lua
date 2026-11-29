@@ -129,6 +129,10 @@ local function build()
         sd.station  = st
         sd.index    = 0
         sd.from     = def.from
+        -- a dead end reached backwards from the arrival platform (cab change there
+        -- first) and / or left onto the departure platform from its far end (cab
+        -- change there again): Перловская т3 for trains from Заря
+        sd.reverseIn, sd.reverseOut = def.reverseIn and true or nil, def.reverseOut and true or nil
         sd.opposite = st.platforms[def.from == 1 and 2 or 1]
         sd.path     = path
         sd.xEnd     = def.x

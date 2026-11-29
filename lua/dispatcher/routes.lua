@@ -308,7 +308,11 @@ local function plannedPath(consist)
     if not nxt then return end
     local pl = nxt.platform
     if pl.depot then return "depot", pl end
-    return pl.path and pl.path.id, pl
+    -- out of a dead end left onto its platform from the far end: the train
+    -- reaches that platform running against its direction (3rd value)
+    local cur = trip.stops[trip.cur or 1]
+    local rev = cur and cur.platform.siding and cur.platform.reverseOut and pl == cur.platform.opposite or nil
+    return pl.path and pl.path.id, pl, rev
 end
 
 --------------------------------------------------------------------------------
@@ -359,7 +363,7 @@ end
 
 -- Goals for a planned stop: { {P, x, dir, window} } (reached when passing x
 -- running dir, from window m before it). nil: not on the graph (world depot).
-local function goalsFor(pl)
+local function goalsFor(pl, rev)
     local g = G.Get()
     if not g or not pl then return end
     if pl.depot and not pl.xa then
@@ -379,6 +383,11 @@ local function goalsFor(pl)
     if pl.depot then
         local xb = pl.xa + pl.sgn * pl.length
         return { { P = P, x = pl.xa, dir = pl.sgn, window = 0 }, { P = P, x = xb, dir = -pl.sgn, window = 0 } }
+    end
+    if rev and not pl.siding then
+        -- reached from its far end, running the other way: anywhere along it
+        local xs = pl.xStart or pl.xEnd
+        return { { P = P, x = xs, dir = pl.dir and -1 or 1, window = pl.length or 0 } }
     end
     return { { P = P, x = pl.xEnd, dir = pl.dir and 1 or -1, window = pl.siding and 80 or (pl.length or 0) } }
 end
@@ -480,12 +489,12 @@ end
 -- Chain for consist towards its planned stop pl (recomputed every few seconds:
 -- the train moves, other trains take switches)
 R.Chains = R.Chains or {}   -- [cid] = { key, time, chain, told }
-function R.ChainFor(consist, pl, st)
+function R.ChainFor(consist, pl, st, rev)
     if not pl or not st or not st.onTrack then return end
     local g = G.Get()
     local P = g and g.paths[st.path.id]
     if not P then return end
-    local key = pl.key or tostring(pl)
+    local key = (pl.key or tostring(pl)) .. (rev and ":rev" or "")
     local c = R.Chains[consist.id]
     if c and c.key == key and CurTime() - c.time < 5 then return c.chain end
     if not c or c.key ~= key then
@@ -493,7 +502,7 @@ function R.ChainFor(consist, pl, st)
         c = { key = key, told = false }
         R.Chains[consist.id] = c
     end
-    c.time, c.chain = CurTime(), R.FindChain(P, st.x, st.dirPlus and 1 or -1, goalsFor(pl))
+    c.time, c.chain = CurTime(), R.FindChain(P, st.x, st.dirPlus and 1 or -1, goalsFor(pl, rev))
     return c.chain
 end
 
@@ -528,7 +537,7 @@ function R.Choose(S, consist)
             if mine then return nil, "set" end
         end
     end
-    local want, pl = plannedPath(consist)
+    local want, pl, rev = plannedPath(consist)
     -- into the depot: a depot entry signal takes its depot route first (it is
     -- where the chain to the depot ends, so the chain does not hold it)
     if want == "depot" then
@@ -552,7 +561,7 @@ function R.Choose(S, consist)
         if first then return first, "plan" end
     end
     -- the planned chain, if the search found one through this signal
-    local chain = pl and R.ChainFor(consist, pl, Line.GetState(consist))
+    local chain = pl and R.ChainFor(consist, pl, Line.GetState(consist), rev)
     if chain then
         for i, step in ipairs(chain.steps) do
             if step.S == S then return step.r, "plan", chain, i, pl end
@@ -786,12 +795,12 @@ concommand.Add("dispatcher_chain", function(ply, _, args)
     if not IsValid(ply) then return end
     local c = Line.GetPlayerConsist(ply)
     if not c then Dispatcher.Chat(ply, "[ДЦХ] Сядь в поезд.") return end
-    local pl
+    local pl, prev
     if #args > 0 then
         pl = targetByText(table.concat(args, " "))
         if not pl then Dispatcher.Chat(ply, "[ДЦХ] Не знаю такой цели. Примеры: !цепочка заря т3, !цепочка заря 2, !цепочка депо 3") return end
     else
-        _, pl = plannedPath(c)
+        _, pl, prev = plannedPath(c)
         if not pl then Dispatcher.Chat(ply, "[ДЦХ] Нет наряда. Укажи цель: !цепочка заря т3 | заря 2 | депо 3") return end
     end
     if pl.depot and not pl.path and not goalsFor(pl) then
@@ -812,7 +821,7 @@ concommand.Add("dispatcher_chain", function(ply, _, args)
         chain = P and R.FindChain(P, st.x, st.dirPlus and 1 or -1, goalsFor(pl), { reverse = true })
     else
         if R.Chains[c.id] then R.Chains[c.id].time = 0 end   -- fresh search
-        chain = R.ChainFor(c, pl, Line.GetState(c))
+        chain = R.ChainFor(c, pl, Line.GetState(c), prev)
     end
     if not chain then
         Dispatcher.Chat(ply, Format("[ДЦХ] До %s цепочка маршрутов не найдена: маршруты будут выбираться у каждого светофора.", pl.title or pl.name or "?"))
