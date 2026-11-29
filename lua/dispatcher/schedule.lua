@@ -395,7 +395,9 @@ function S.Restrict(trip, platform, limit)
     if not s or j < 2 then return false end
     local d = Line.Distance(trip.stops[j - 1].platform, platform)
     if d then
-        local need = math.Round(d / (limit / 3.6) + 20)
+        -- the train does not hold the limit all the way: starting, braking,
+        -- keeping a little under it — about 85 % of it on average, + 35 s
+        local need = math.Round(d / (limit * 0.85 / 3.6) + 35)
         if need > s.run then s.runOrig, s.run = s.run, need end
     end
     s.restricted = limit

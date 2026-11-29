@@ -27,8 +27,10 @@ local cvMax = CreateConVar("dispatcher_orders_per_trip", "2", FCVAR_ARCHIVE,
 
 local ACK_TIMEOUT   = 60    -- s, then the order is repeated once
 local MIN_LEAD_DIST = 600   -- m, an order for the very next station needs at least this much warning
-local OVERSPEED_TOL = 2     -- km/h over the limit tolerated
-local OVERSPEED_MAX = 2     -- s over the limit -> violation
+local OVERSPEED_TOL = 2     -- km/h over the limit: a warning to the driver
+local OVERSPEED_MAX = 8     -- s over the limit (+TOL) in total -> violation...
+local OVERSPEED_HARD = 6    -- ...or over it by this much at any moment
+-- (a few km/h for a few seconds on a downhill is corrected, not broken)
 local RESTRICT_GRACE = 25   -- s after a restriction is issued to read it and brake down
 
 O.Active = O.Active or {}   -- [cid] = order
@@ -327,7 +329,7 @@ hook.Add("Dispatcher_StopArrive", "Dispatcher_Orders", function(cid, trip, stop)
     elseif order.kind == "hold" and jNow > jOrder then
         finish(order, "violated", Format("Нарушение приказа №%d: ст. %s проследована без задержки!", order.id, order.stop.platform.title))
     elseif order.kind == "restrict" and jNow >= jOrder then
-        if order.over > OVERSPEED_MAX then
+        if order.over > OVERSPEED_MAX or order.maxSpeed > order.limit + OVERSPEED_HARD then
             finish(order, "violated", Format("Нарушение приказа №%d: превышение ограничения %d км/ч (макс. %.0f).",
                 order.id, order.limit, order.maxSpeed))
         else
@@ -385,15 +387,8 @@ end)
 --------------------------------------------------------------------------------
 -- Commands
 --------------------------------------------------------------------------------
--- Lowercase for Cyrillic too (string.lower only handles ASCII)
-local function lower(s)
-    s = string.lower(s)
-    return (s:gsub("\208([\144-\175])", function(c)          -- А..Я
-        local b = c:byte() + 32
-        if b < 176 then return "\208" .. string.char(b) end   -- А..П -> а..п
-        return "\209" .. string.char(b - 64)                  -- Р..Я -> р..я
-    end):gsub("\208\129", "\209\145"))                        -- Ё -> ё
-end
+-- Lowercase for Cyrillic too: the shared one (this copy got А..П wrong)
+local function lower(s) return Line.Lower(s) end
 
 local function findStop(cands, query)
     if not query or query == "" then return cands[1] and cands[1].stop end
