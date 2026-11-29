@@ -239,6 +239,16 @@ local function exempt(c, st)
     local P = g and g.paths[st.path.id]
     if P and P.kind ~= "main" and P.kind ~= "crossover" then return true end
     if Dispatcher.Depot and Dispatcher.Depot.State(c) then return true end
+    -- on the way out of the depot (the current stop is a depot track, the exit
+    -- platform not reached yet) or into it (the next stop is a depot track): the
+    -- depot throat has no codes, and a code is only picked up a few metres past
+    -- an opened exit signal (Чапаевская E1)
+    local S = Dispatcher.Schedule
+    local trip = S and S.CurrentTrip(c)
+    if trip then
+        local cur, nxt = trip.stops[trip.cur or 1], trip.stops[(trip.cur or 1) + 1]
+        if (cur and cur.platform.depot) or (nxt and nxt.platform.depot) then return true end
+    end
     return false
 end
 
