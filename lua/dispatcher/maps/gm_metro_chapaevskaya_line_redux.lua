@@ -13,11 +13,6 @@ return {
         { name = "Заря т3", station = 101, from = 2, path = 16, x = 944.88853683357, dir = false },
         { name = "Заря т4", station = 101, from = 2, path = 17, x = 15078.917874133, dir = true },
         { name = "Перловская т3", station = 104, from = 2, path = 21, x = 152.19402347374, dir = true },
-        -- the same dead end for trains from Заря (path I): at 104/1 change cabs, back
-        -- into т3 (PLDM, PLD-3), change cabs, out by PL3 (PL3-2) onto 104/2 from its
-        -- far end, change cabs again, depart towards Заря
-        { name = "Перловская т3 (с I пути)", station = 104, from = 1, path = 21, x = 152.19402347374, dir = true,
-          reverseIn = true, reverseOut = true },
         { name = "Токоями т3", station = 106, from = 1, path = 19, x = 163.73180483093, dir = true },
         { name = "Токоями т4", station = 106, from = 1, path = 20, x = 160.86335811539, dir = true },
         { name = "Красноярская т3", station = 108, from = 1, path = 15, x = 161.40009541168, dir = true },

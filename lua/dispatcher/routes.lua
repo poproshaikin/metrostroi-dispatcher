@@ -465,6 +465,48 @@ function R.FindChain(P, x, d, goals, opts)
     end
 end
 
+--------------------------------------------------------------------------------
+-- Reverse use of a turnback dead end, found on the graph
+--
+-- A dead end marked for trains arriving on platform A (on into it, out onto
+-- platform B) may serve trains arriving on B too: change cabs at B, back into
+-- the dead end, change cabs, out onto A from its far end, change cabs, depart.
+-- (Перловская т3: marked from path II, used so from path I by trains from Заря.)
+-- Added as an automatic siding only where route chains exist for both legs on
+-- the graph; re-checked when the graph or the marked sidings change.
+--------------------------------------------------------------------------------
+local revKey
+function R.UpdateReverseSidings()
+    local g = G.Get()
+    if not g then return end
+    local key = tostring(g) .. ":" .. tostring(g.placed) .. ":" .. util.TableToJSON(Line.SidingDefs(true))
+    if key == revKey then return end
+    revKey = key
+    local auto = {}
+    for _, sd in ipairs(Line.GetSidings()) do
+        if sd.auto or sd.reverseIn then continue end
+        local A, B = sd.station.platforms[sd.from], sd.opposite
+        local PB, PS = B and B.path and g.paths[B.path.id], sd.path and g.paths[sd.path.id]
+        if not A or not PB or not PS then continue end
+        -- leg 1: from B backwards into the dead end
+        local c1 = R.FindChain(PB, B.xEnd, B.dir and -1 or 1, goalsFor(sd))
+        -- leg 2: out of the dead end onto A, reaching it from its far end
+        local c2 = c1 and R.FindChain(PS, sd.xEnd, sd.dir and -1 or 1, goalsFor(A, true))
+        if c1 and c2 then
+            auto[#auto + 1] = { name = Format("%s (с %s пути)", sd.name, B.index == 1 and "I" or "II"),
+                station = sd.station.id, from = B.index, path = sd.path.id, x = sd.xEnd, dir = sd.dir,
+                reverseIn = true, reverseOut = true, auto = true }
+        end
+    end
+    Line.SetAutoSidings(auto)
+    if #auto > 0 then
+        local names = {}
+        for _, d in ipairs(auto) do names[#names + 1] = d.name end
+        print("[Dispatcher] Reverse turnbacks found on the graph: " .. table.concat(names, ", "))
+    end
+end
+timer.Create("Dispatcher_ReverseSidings", 10, 0, function() R.UpdateReverseSidings() end)
+
 -- Hold the switches of the chain's later steps for this train (not thrown yet):
 -- another train's route that needs them the other way waits.
 function R.ReserveAhead(cid, chain, from)

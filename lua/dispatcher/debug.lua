@@ -490,7 +490,7 @@ concommand.Add("dispatcher_depot_entry", setEnd(D.SetEntry, "заезд"))
 concommand.Add("dispatcher_export", function(ply)
     if IsValid(ply) and not allowed(ply) then return end
     local cfg = table.Copy(Dispatcher.MapConfig or {})
-    cfg.sidings = Line.SidingDefs()
+    cfg.sidings = Line.SidingDefs(true)   -- marked ones; reverse uses are found again on load
     cfg.stopMarks = util.JSONToTable(file.Read("dispatcher/stopmarks_" .. game.GetMap():lower() .. ".json", "DATA") or "") or cfg.stopMarks
     local dd = D.Data()
     cfg.depotTracks, cfg.depotExit, cfg.depotEntry = dd.tracks, dd.exit, dd.entry
