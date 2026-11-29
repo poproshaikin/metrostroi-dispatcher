@@ -20,8 +20,8 @@ Dispatcher.Routes = R
 local cvAuto = CreateConVar("dispatcher_autoroutes", "1", FCVAR_ARCHIVE, "Set routes at route signals automatically")
 
 local U2M = 0.01905
-local AUTO_DIST     = 300   -- m: route signal this close ahead -> set the route
-local ASK_DIST      = 600   -- m: !маршрут looks this far ahead
+local AUTO_DIST     = 800   -- m: route signal this close ahead -> set the route (ARS codes drop a block before it)
+local ASK_DIST      = 900   -- m: !маршрут looks this far ahead
 local SWITCH_BUSY   = 25    -- m: a car this close to a switch blocks throwing it
 local RESERVE_AFTER = 150   -- m: a reservation is released once the train is this far past the signal
 
@@ -744,7 +744,9 @@ hook.Add("Think", "Dispatcher_AutoRoutes", function()
         if R.DoneKey[c.id] ~= key then R.Done[c.id], R.DoneKey[c.id] = nil, key end
         local done = R.Done[c.id] or {}
         R.Done[c.id] = done
-        local ahead = R.SignalsAhead(st, AUTO_DIST)
+        -- far enough to stop on the codes before it: braking distance at this speed + 500 m
+        local v = (st.speed or 0) / 3.6
+        local ahead = R.SignalsAhead(st, math.max(AUTO_DIST, v * v / 1.6 + 500))
         -- on a depot canal (off the track data): its exit signal, and only the
         -- route a chain from it to the next stop takes (no guessing in the depot)
         if #ahead == 0 then
