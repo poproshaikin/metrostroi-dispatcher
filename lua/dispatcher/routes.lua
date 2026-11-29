@@ -47,8 +47,19 @@ end
 -- Is a car on the switch? Along the track, on every path the switch joins
 -- (the host at the join, the branch at its end): not world distance, so a train
 -- on a parallel track or on another level does not count.
-local function switchOccupied(sw)
-    return G.SwitchOccupied(sw, SWITCH_BUSY) ~= nil
+-- forCid: the train the route is for. Its own cars only count when they stand
+-- ON the switch (OWN_ON m), not merely near it: a train in a short dead end has
+-- its tail within SWITCH_BUSY of the throat it is about to leave by.
+local OWN_ON = 3
+local function switchOccupied(sw, forCid)
+    if not forCid then return G.SwitchOccupied(sw, SWITCH_BUSY) ~= nil end
+    if G.SwitchOccupied(sw, SWITCH_BUSY, forCid) then return true end
+    for _, p in ipairs(G.SwitchPoints(sw)) do
+        for _, s in ipairs(Line.CarSpans()) do
+            if s.cid == forCid and s.path == p.path and s.hi >= p.x - OWN_ON and s.lo <= p.x + OWN_ON then return true end
+        end
+    end
+    return false
 end
 
 -- Does the route already stand (switches in place, a manual route opened)?
@@ -136,7 +147,7 @@ function R.Set(S, r, cid)
         if cur ~= want then
             local res = R.Reserved[name]
             if res and res.cid ~= cid and res.pos ~= want then return false, "стрелка " .. name .. " занята маршрутом другого поезда" end
-            if switchOccupied(sw) then return false, "на стрелке " .. name .. " стоит поезд" end
+            if switchOccupied(sw, cid) then return false, "на стрелке " .. name .. " стоит поезд" end
             -- a train already past the signal, short of the switch: never throw
             -- it in front of that train (it would run onto the other track)
             for _, p in ipairs(G.SwitchPoints(sw)) do
