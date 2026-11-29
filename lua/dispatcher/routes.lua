@@ -487,7 +487,7 @@ function R.FindChain(P, x, d, goals, opts)
         -- a goal before it
         for _, gl in ipairs(goals) do
             local gd = (gl.x - n.x) * n.d
-            if gl.P == n.P and gl.dir == n.d and gd >= -gl.window and (not sd or gd <= sd) then
+            if gl.P == n.P and gl.dir == n.d and gd >= -STOP_OVERRUN_M and (not sd or gd <= sd) then
                 open[#open + 1] = { goal = true, cost = n.cost + math.max(gd, 0) * w, prev = n }
             end
         end
@@ -596,7 +596,7 @@ local function describeChain(chain, pl)
     local parts = {}
     for _, step in ipairs(chain.steps) do
         if step.rev then
-            parts[#parts + 1] = "смена кабины в " .. step.rev.name
+            parts[#parts + 1] = "смена кабины в " .. (step.rev.name or step.rev.title or "?")
             continue
         end
         parts[#parts + 1] = (step.S.name or "?") .. ((step.r.name and step.r.name ~= "") and (" (" .. step.r.name .. ")") or "")
@@ -851,7 +851,7 @@ end)
 
 -- One step of a chain as text: "ZR16 → в Заря т4 [ZR2+,ZR4+]" / a cab change
 function R.DescribeStep(step)
-    if step.rev then return "стоп в " .. step.rev.name .. ", смена кабины" end
+    if step.rev then return "стоп в " .. (step.rev.name or step.rev.title or "?") .. ", смена кабины" end
     local sws = {}
     for name, pos in SortedPairs(step.r.switches) do sws[#sws + 1] = name .. (pos == "alt" and "-" or "+") end
     return Format("%s → %s%s", step.S.name or "?", describeTarget(step.S, step.r),
@@ -937,4 +937,27 @@ concommand.Add("dispatcher_chain", function(ply, _, args)
     for _, step in ipairs(chain.steps) do
         Dispatcher.Chat(ply, "  " .. R.DescribeStep(step))
     end
+end)
+
+--------------------------------------------------------------------------------
+-- dispatcher_turnplan (chat: !планоборота [станция путь]): how a turnback at the
+-- platform you stand at (or the one named) would go for your train, over the graph
+--------------------------------------------------------------------------------
+concommand.Add("dispatcher_turnplan", function(ply, _, args)
+    if not IsValid(ply) then return end
+    local c = Line.GetPlayerConsist(ply)
+    if not c then Dispatcher.Chat(ply, "[ДЦХ] Сядь в поезд.") return end
+    local pl
+    if #args > 0 then pl = targetByText(table.concat(args, " "))
+    else pl = Line.PlatformUnder(Line.GetState(c)) end
+    if not pl or pl.siding or pl.depot then Dispatcher.Chat(ply, "[ДЦХ] Встань на платформе или укажи: !планоборота перловская 1") return end
+    local len = Dispatcher.Schedule.TrainLength(c)
+    local plan = R.PlanTurnback(pl, len, c.id)
+    if not plan then
+        Dispatcher.Chat(ply, Format("[ДЦХ] Оборот с %s [%s] для поезда %.0f м по графу не найден.", pl.title, pl.key, len or 0))
+        return
+    end
+    Dispatcher.Chat(ply, Format("[ДЦХ] Оборот с %s [%s] → %s [%s], поезд %.0f м%s:", pl.title, pl.key, plan.B.title, plan.B.key,
+        len or 0, plan.siding and (", через " .. plan.siding.name) or ", без тупика"))
+    for _, step in ipairs(plan.steps) do Dispatcher.Chat(ply, "  " .. R.DescribeStep(step)) end
 end)
