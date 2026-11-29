@@ -19,10 +19,10 @@ return {
         { name = "Красноярская т4", station = 108, from = 1, path = 18, x = 162.12332568512, dir = true },
     },
 
-    -- Depot (behind Заря): both main tracks run on past т3 / т4 into the depot
-    -- throat (signals X1 on path I, X2 on path II, routes X1-D1..D8 / X2-D1..D8).
-    -- The canals themselves are not in the track data: world segments
-    -- start (a, gate side) -> end (b).
+    -- Depot (behind Заря). Which signal routes lead to the canals is not known
+    -- yet: past т4 path II runs on to the X2 throat, which led onto service
+    -- tracks; V2 (DEPOT2) / V1 (DEPOT1) may be the depot entries — unchecked.
+    -- The canals are not in the track data: world segments start (a, gate side) -> end (b).
     depotEntry = "101/2",  -- into the depot from Заря, path II (straight on past т4)
     depotExit = "101/1",   -- out by E1 onto path I to Заря
     -- Signal routes into the depot: NOT marked yet. A guess from the route names
