@@ -237,6 +237,30 @@ hook.Add("MetrostroiChangedSwitch", "Dispatcher_SwitchWatch", function(sw, alt)
 end)
 
 --------------------------------------------------------------------------------
+-- The map's own automation that throws switches by itself (a station's
+-- automatic turnover: trigger_multiple entities firing the switches when a train
+-- passes). It fights the dispatcher's routes, so with dispatcher_station_auto 0
+-- (default) the entities the map config lists in stationAutomation are disabled
+-- a few seconds after map start (after the map's logic_auto turned them on);
+-- 1 enables them again. A station panel button may switch them back on.
+--------------------------------------------------------------------------------
+local cvStationAuto = CreateConVar("dispatcher_station_auto", "0", FCVAR_ARCHIVE,
+    "0: disable the map's own automatic turnover (map config stationAutomation) so only the dispatcher sets routes; 1: leave it on")
+
+function R.ApplyStationAuto()
+    local list = (Dispatcher.MapConfig or {}).stationAutomation or {}
+    local on = cvStationAuto:GetBool()
+    local n = 0
+    for _, name in ipairs(list) do
+        for _, e in ipairs(ents.FindByName(name)) do e:Fire(on and "Enable" or "Disable") n = n + 1 end
+    end
+    if n > 0 then print(Format("[Dispatcher] Map automation (%d entities): %s", n, on and "on" or "off")) end
+end
+hook.Add("InitPostEntity", "Dispatcher_StationAuto", function() timer.Simple(5, R.ApplyStationAuto) end)
+timer.Simple(5, R.ApplyStationAuto)   -- after a reload
+cvars.AddChangeCallback("dispatcher_station_auto", function() R.ApplyStationAuto() end, "Dispatcher_StationAuto")
+
+--------------------------------------------------------------------------------
 -- Choosing a route
 --------------------------------------------------------------------------------
 -- Route signals ahead of a train state, nearest first: { {S, dist}, ... }

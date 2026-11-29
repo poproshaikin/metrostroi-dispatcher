@@ -19,8 +19,17 @@ return {
         { name = "Красноярская т4", station = 108, from = 1, path = 18, x = 162.12332568512, dir = true },
     },
 
-    -- The stations' own automatic turnover sends trains into т4 (by default only
-    -- that one is on): plan the same dead end while it is free
+    -- The stations' own automatic turnover: trigger_multiple entities that throw
+    -- the switches into т3 / т4 when a train passes (Заря zr1/zr2, Токоями
+    -- tk3/tk4, Красноярская kr3/kr4). Disabled while the dispatcher runs
+    -- (dispatcher_station_auto 0), they fought its routes.
+    stationAutomation = {
+        "zr1_trig1", "zr1_trig2", "zr1_trig3", "zr1_trig4", "zr2_trig1", "zr2_trig2", "zr2_trig3", "zr2_trig4",
+        "tk3_trig1", "tk3_trig2", "tk3_trig3", "tk3_trig4", "tk4_trig1", "tk4_trig2", "tk4_trig3", "tk4_trig4",
+        "kr3_trig1", "kr3_trig2", "kr3_trig3", "kr3_trig4", "kr4_trig1", "kr4_trig2", "kr4_trig3", "kr4_trig4",
+    },
+    -- With the automation on, it sends trains into т4 (by default only that one
+    -- is on): plan the same dead end while it is free
     turnbackPrefer = {
         [101] = "Заря т4",
         [106] = "Токоями т4",
