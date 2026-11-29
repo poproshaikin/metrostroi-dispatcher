@@ -860,7 +860,9 @@ hook.Add("Think", "Dispatcher_LineEvents", function()
                 if st.path == pl.path then
                     ahead = (st.x - pl.xEnd) * (pl.dir and 1 or -1) > STOP_OVERRUN
                 end
-                departed = st.at ~= pl and mem.moveStart ~= nil and ahead
+                -- ...or the other cab: changed cabs and left backwards (Перловская:
+                -- from 104/1 back into т3)
+                departed = st.at ~= pl and mem.moveStart ~= nil and (ahead or st.head ~= mem.arrivedHead)
             end
             if departed then
                 mem.arrived = nil
