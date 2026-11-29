@@ -446,6 +446,16 @@ function R.Choose(S, consist)
     -- into the depot: a depot entry signal takes its depot route first (it is
     -- where the chain to the depot ends, so the chain does not hold it)
     if want == "depot" then
+        -- a way into this depot track known from a real run (map config
+        -- depotWays[track] = { {signal, route}, ... }): its route here
+        local way = pl and pl.name and ((Dispatcher.MapConfig or {}).depotWays or {})[pl.name]
+        for _, step in ipairs(way or {}) do
+            if step[1] == S.name then
+                for _, r in ipairs(S.routes) do
+                    if r.name == step[2] then return r, "plan" end
+                end
+            end
+        end
         local first
         for _, r in ipairs(S.routes) do
             if r.depot then

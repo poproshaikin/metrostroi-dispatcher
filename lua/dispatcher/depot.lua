@@ -225,10 +225,17 @@ end
 -- A free complete track, preferring `prefer` if it is free
 function D.FreeTrack(except, prefer)
     if prefer and prefer.complete and not D.Occupied(prefer, except) then return prefer end
-    local free = {}
+    -- tracks with a known way in (map config depotWays) first: there the
+    -- dispatcher sets the routes itself
+    local ways = (Dispatcher.MapConfig or {}).depotWays or {}
+    local free, known = {}, {}
     for _, t in ipairs(D.Tracks()) do
-        if t.complete and not D.Occupied(t, except) then free[#free + 1] = t end
+        if t.complete and not D.Occupied(t, except) then
+            free[#free + 1] = t
+            if ways[t.name] then known[#known + 1] = t end
+        end
     end
+    if #known > 0 then return known[math.random(#known)] end
     return free[math.random(math.max(#free, 1))] or prefer
 end
 

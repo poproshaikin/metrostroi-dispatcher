@@ -30,6 +30,15 @@ return {
         V2 = { "DEPOT2" },
         V1 = { "DEPOT1" },
     },
+    -- The way to each canal, signal by signal (from V2 behind т4). Canal 5 is
+    -- from a real run; 6..8 are the same way with the other P2 route (P2-Dn),
+    -- not driven yet. Canals 1..4 go through P1 — unknown, routes by hand.
+    depotWays = {
+        ["5"] = { { "V2", "DEPOT2" }, { "M4", "M4-M10" }, { "M10", "M10-M14" }, { "M14", "M14-P2" }, { "P2", "P2-D5" } },
+        ["6"] = { { "V2", "DEPOT2" }, { "M4", "M4-M10" }, { "M10", "M10-M14" }, { "M14", "M14-P2" }, { "P2", "P2-D6" } },
+        ["7"] = { { "V2", "DEPOT2" }, { "M4", "M4-M10" }, { "M10", "M10-M14" }, { "M14", "M14-P2" }, { "P2", "P2-D7" } },
+        ["8"] = { { "V2", "DEPOT2" }, { "M4", "M4-M10" }, { "M10", "M10-M14" }, { "M14", "M14-P2" }, { "P2", "P2-D8" } },
+    },
     depotTracks = {
         { name = "1", a = { -5886.61, -7923.08, 546.87 }, b = { -5886.43, -12696.7, 546.79 } },
         { name = "2", a = { -5620.9, -7944.81, 546.92 }, b = { -5621.2, -12719.04, 546.64 } },
