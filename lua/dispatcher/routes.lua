@@ -289,10 +289,21 @@ end
 local function goalsFor(pl)
     local g = G.Get()
     if not g or not pl then return end
+    if pl.depot and not pl.xa then
+        -- depot tracks off the track data: plan to the depot entry signals
+        -- (map config depotRoutes) — reached facing them, their route is the
+        -- way in (Заря: V2 behind т4, V1 behind т3)
+        local list = {}
+        for _, S in ipairs(g.signals) do
+            for _, r in ipairs(S.routes) do
+                if r.depot then list[#list + 1] = { P = S.path, x = S.x, dir = S.dir, window = 0 } break end
+            end
+        end
+        return #list > 0 and list or nil
+    end
     local P = pl.path and g.paths[pl.path.id]
     if not P then return end
     if pl.depot then
-        if not pl.xa then return end
         local xb = pl.xa + pl.sgn * pl.length
         return { { P = P, x = pl.xa, dir = pl.sgn, window = 0 }, { P = P, x = xb, dir = -pl.sgn, window = 0 } }
     end
@@ -432,6 +443,18 @@ function R.Choose(S, consist)
     if forced then return forced, "plan" end
     local g = G.Get()
     local want, pl = plannedPath(consist)
+    -- into the depot: a depot entry signal takes its depot route first (it is
+    -- where the chain to the depot ends, so the chain does not hold it)
+    if want == "depot" then
+        local first
+        for _, r in ipairs(S.routes) do
+            if r.depot then
+                if pl and pl.name and r.name and r.name:match("D" .. pl.name .. "$") then return r, "plan" end
+                first = first or r
+            end
+        end
+        if first then return first, "plan" end
+    end
     -- the planned chain, if the search found one through this signal
     local chain = pl and R.ChainFor(consist, pl, Line.GetState(consist))
     if chain then
@@ -641,8 +664,8 @@ concommand.Add("dispatcher_chain", function(ply, _, args)
         _, pl = plannedPath(c)
         if not pl then Dispatcher.Chat(ply, "[ДЦХ] Нет наряда. Укажи цель: !цепочка заря т3 | заря 2 | депо 3") return end
     end
-    if pl.depot and not pl.path then
-        Dispatcher.Chat(ply, "[ДЦХ] Канавы этого депо не в схеме путей: до них цепочка не строится, маршруты — у каждого светофора.") return
+    if pl.depot and not pl.path and not goalsFor(pl) then
+        Dispatcher.Chat(ply, "[ДЦХ] Канавы этого депо не в схеме путей, а въездные маршруты не размечены (depotRoutes): цепочки нет, маршруты — у каждого светофора.") return
     end
     -- say exactly which target was understood (station platforms by their key)
     Dispatcher.Chat(ply, Format("[ДЦХ] Цель: %s%s%s", pl.title or pl.name or "?",

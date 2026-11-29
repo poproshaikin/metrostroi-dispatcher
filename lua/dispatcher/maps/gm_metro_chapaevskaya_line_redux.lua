@@ -19,16 +19,17 @@ return {
         { name = "Красноярская т4", station = 108, from = 1, path = 18, x = 162.12332568512, dir = true },
     },
 
-    -- Depot (behind Заря). Which signal routes lead to the canals is not known
-    -- yet: past т4 path II runs on to the X2 throat, which led onto service
-    -- tracks; V2 (DEPOT2) / V1 (DEPOT1) may be the depot entries — unchecked.
-    -- The canals are not in the track data: world segments start (a, gate side) -> end (b).
+    -- Depot (behind Заря): entered from the turnover dead ends, straight on past
+    -- their stop marks — V2 (right behind т4, route DEPOT2, ZRAO4-) and V1 (right
+    -- behind т3, DEPOT1, ZRAO3-). Past them the depot is not in the track data.
+    -- NOT the X2 / X1 throat further along the main tracks: service tracks.
+    -- The canals: world segments start (a, gate side) -> end (b).
     depotEntry = "101/2",  -- into the depot from Заря, path II (straight on past т4)
     depotExit = "101/1",   -- out by E1 onto path I to Заря
-    -- Signal routes into the depot: NOT marked yet. A guess from the route names
-    -- (ZR16 ZR2-D, ZR4 DEPOT-ZR4, X2-Dn) led onto service tracks, not the canals.
-    -- To be filled from a real run: which route at which signal leads where.
-    depotRoutes = {},
+    depotRoutes = {
+        V2 = { "DEPOT2" },
+        V1 = { "DEPOT1" },
+    },
     depotTracks = {
         { name = "1", a = { -5886.61, -7923.08, 546.87 }, b = { -5886.43, -12696.7, 546.79 } },
         { name = "2", a = { -5620.9, -7944.81, 546.92 }, b = { -5621.2, -12719.04, 546.64 } },
