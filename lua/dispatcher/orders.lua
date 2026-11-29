@@ -421,7 +421,8 @@ end
 concommand.Add("dispatcher_order_turnback", function(ply, _, args)
     local c = orderPrecheck(ply) if not c then return end
     local query = table.concat(args, " ")
-    local all = O.StopsAhead(c)
+    -- the station the train stands at counts too (turn right here)
+    local all = O.StopsAhead(c, { current = true })
     local turn = {}
     for _, x in ipairs(all) do if Line.CanTurnBack(x.stop.platform) then turn[#turn + 1] = x end end
     -- by name: any station ahead; without: the nearest station with a crossover
