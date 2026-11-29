@@ -22,7 +22,7 @@
 local Line = Dispatcher.Line
 local G = Dispatcher.Graph or {}
 Dispatcher.Graph = G
-G.VERSION = 8 -- bump when the graph's structure changes (rebuilds a cached one after a reload)
+G.VERSION = 9 -- bump when the graph's structure changes (rebuilds a cached one after a reload)
 
 local U2M = 0.01905
 local SWITCH_RADIUS = 50   -- m: a switch this close to a junction belongs to it
@@ -36,6 +36,31 @@ local function dirAt(path, i)
 end
 
 local function horiz(v) return Vector(v.x, v.y, 0):GetNormalized() end
+
+-- Does a route only ever light red lamps? Then it is the signal's closed state
+-- (Чапаевская E1: route 1 lights "3" = R of "YGRW"; the way out is the manual
+-- E1-1). Lamps are numbered over the heads' letters, the "M" head not counted;
+-- Lights is one entry per free-block count, "-" separated, digits = lit lamps.
+local function onlyRed(lenses, lights)
+    if not lenses or not lights or lights == "" then return false end
+    local red, n = {}, 0
+    for _, head in ipairs(string.Explode("-", lenses)) do
+        if head ~= "M" then
+            for i = 1, #head do
+                n = n + 1
+                if head:sub(i, i) == "R" then red[n] = true end
+            end
+        end
+    end
+    local any = false
+    for _, entry in ipairs(string.Explode("-", lights)) do
+        for d in entry:gmatch("%d") do
+            if not red[tonumber(d)] then return false end
+            any = true
+        end
+    end
+    return any
+end
 
 --------------------------------------------------------------------------------
 -- Build
@@ -154,6 +179,7 @@ function G.Build()
             end
             local depotList = sig.Name and ((Dispatcher.MapConfig or {}).depotRoutes or {})[sig.Name]
             S.routes[k] = { index = k, name = r.RouteName, next = r.NextSignal, switches = sws, order = order, manual = r.Manual == true,
+                            closed = not r.Manual and onlyRed(sig.LensesStr, r.Lights),   -- red only: the closed state
                             depot = depotList ~= nil and (table.HasValue(depotList, k) or (r.RouteName ~= nil and r.RouteName ~= "" and table.HasValue(depotList, r.RouteName))) }   -- into the depot (no signalling there)
         end
         table.insert(P.signals, S)

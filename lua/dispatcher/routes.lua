@@ -71,7 +71,7 @@ local function noSignal(r) return not r.target and r.next == "X" and not r.depot
 
 -- Metrostroi's fallback route of a signal: no next signal and no switches. Its
 -- switch check always passes, later routes override it; it is the "closed" state.
-local function isFallback(r) return (r.next == nil or r.next == "") and next(r.switches) == nil and not r.manual end
+local function isFallback(r) return r.closed or (r.next == nil or r.next == "") and next(r.switches) == nil and not r.manual end
 
 -- What is the route's target path (where the train ends up)
 local function targetPath(S, r)
