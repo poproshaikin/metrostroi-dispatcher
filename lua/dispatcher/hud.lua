@@ -137,6 +137,21 @@ function H.State(c, st)
             t.time, t.eta, t.dev = status.plannedArr, status.eta, status.deviation
         end
         local nxt = trip.stops[(trip.cur or 1) + 1]
+        local nextTrip = a.trips[a.ti + 1]
+        -- the last stop of the trip (a turnover dead end): the status has no
+        -- times. Standing there: its departure; left it: the next trip's first
+        -- platform and the departure from it.
+        if not nxt and not status.plannedDep and not status.plannedArr then
+            if s.dep and not s.factDep then
+                t.standing, t.time = true, s.dep
+                t.dev = math.max(0, Line.Now() - s.dep)
+                if nextTrip then t.after = H.StopName(nextTrip.stops[1]) end
+            elseif nextTrip then
+                local f = nextTrip.stops[1]
+                t.stop, t.siding = H.StopName(f), nil
+                t.time, t.label, t.dev = f.dep, "Отпр.", 0
+            end
+        end
         if t.standing and nxt then t.after = H.StopName(nxt) end
     end
     t.route = chainLine(c.id)

@@ -164,7 +164,7 @@ local function buildLayout()
                 line(s.stop, "DispHUD_Title")
                 local pill, pcol = devPill(s.dev or 0, s.tol or 15)
                 accent = pcol
-                valuePill("Приб. " .. (s.time and hhmm(s.time) or "?"), pill, pcol)
+                valuePill((s.label or "Приб.") .. " " .. (s.time and hhmm(s.time) or "?"), pill, pcol)
             end
         end
         if s.route then
