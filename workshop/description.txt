@@ -1,0 +1,67 @@
+[h1]ДЦХ — диспетчер для Metrostroi (бета)[/h1]
+
+Поездной диспетчер, который работает за вас: выдаёт наряд, ведёт по графику, сам готовит маршруты, даёт приказы и разбирает смену.
+
+[b]⚠ Бета. Проверено только на карте Chapaevskaya Line (gm_metro_chapaevskaya_line_redux).[/b] На других картах аддон загрузится, но может вести себя непредсказуемо: ставить не те маршруты, не находить тупики и депо. Используйте на свой риск. Выключить целиком: [b]!диспетчер выкл[/b].
+
+[h2]Что умеет[/h2]
+[list]
+[*][b]Наряд[/b] от платформы, из тупика или из депо: рейсы туда и обратно, обороты в тупиках, заход в депо в конце смены.
+[*][b]График[/b] по станционным часам: время прибытия и отправления, опоздания и опережения, точность остановки у знака.
+[*][b]Маршруты сами[/b]: диспетчер строит цепочку светофоров до следующей остановки, переводит стрелки и держит их за вашим поездом. Чужой поезд стрелки не перехватит.
+[*][b]Приказы[/b]: оборот, проследование без остановки, задержка, ограничение скорости. Подтверждение — [b]!понял[/b].
+[*][b]Пригласительный[/b] ([b]!пс[/b]): только при причине (неисправный поезд впереди, неисправность РЦ, выезд из тупика), с контролем 20 км/ч.
+[*][b]Сценарий вывода неисправного поезда[/b] ([b]!вывод[/b]): сцепка и вывод в депо по плану диспетчера.
+[*][b]Панель[/b]: окошко в углу экрана (следующая остановка, отклонение, маршрут, приказ) и окно [b]!панель[/b] (график, сообщения, маршрут).
+[*][b]Разбор смены[/b]: прибытия по графику, пропуски, нарушения.
+[*]Песочница: ничего не блокируется, нарушения только считаются.
+[/list]
+
+[h2]Как начать[/h2]
+[olist]
+[*]Сядьте в кабину на платформе (или встаньте целиком на размеченную канаву в депо).
+[*]Напишите в чат [b]!рейс[/b] ([b]!рейс 4[/b] — четыре рейса; из депо — число кругов; [b]!рейс депо[/b] — сразу в депо).
+[*]Езжайте по графику: маршруты диспетчер готовит сам, сообщения — в чате и в окошке.
+[/olist]
+Все команды: [b]!помощь[/b].
+
+[h2]Для администраторов[/h2]
+[list]
+[*][b]!диспетчер [вкл|выкл][/b] — включить или выключить диспетчер целиком (суперадмин). Выключенный снимает наряды и маршруты и ничего не трогает.
+[*]Разметка карты (суперадмин): [b]!тупик[/b], [b]!съезд[/b], [b]!канава[/b], [b]!выезд[/b], [b]!заезд[/b], [b]!знак[/b], затем [b]!экспорт[/b] — файл конфига карты.
+[*]Настройки (консоль сервера): dispatcher_enabled, dispatcher_autoroutes, dispatcher_station_auto, dispatcher_dwell, dispatcher_turnover, dispatcher_unload, dispatcher_cabchange, dispatcher_tolerance, dispatcher_orders_chance.
+[*]На Chapaevskaya Line диспетчер на время работы выключает встроенный автооборот станций (иначе они спорят за стрелки). Вернуть: [b]dispatcher_station_auto 1[/b].
+[/list]
+
+[h2]Известное[/h2]
+[list]
+[*]Депо Chapaevskaya: путь в канаву 5 проверен, в 1–4 и 6–8 построен по данным карты.
+[*]Сама карта Chapaevskaya Line использует светофоры типов, которых нет в Metrostroi: в консоли бывает спам ошибок gmod_track_signal/init.lua:624. Это не аддон.
+[*]Знаки остановки на платформах Chapaevskaya не размечены: точность остановки считается от конца платформы.
+[/list]
+
+Нужен Metrostroi Subway Simulator. Сообщайте об ошибках в комментариях: что делали, сообщения ДЦХ и ошибку из консоли (~), если была.
+
+-----
+
+[h1]ДЦХ — dispatcher for Metrostroi (beta)[/h1]
+
+A train dispatcher bot: gives you a timetable, sets the routes itself, issues orders and reviews your shift.
+
+[b]⚠ Beta. Tested only on Chapaevskaya Line (gm_metro_chapaevskaya_line_redux).[/b] On other maps it loads but may behave unpredictably (wrong routes, turnbacks or depot not found). Use at your own risk. Turn it off completely: [b]!диспетчер выкл[/b] (or dispatcher_enabled 0).
+
+[h2]Features[/h2]
+[list]
+[*][b]Timetable[/b] from a platform, a turnback dead end or the depot: trips, turnbacks, back to the depot at the end of the shift.
+[*][b]Schedule[/b] on the station clocks: arrivals and departures, late / early, stopping accuracy.
+[*][b]Automatic routes[/b]: plans the chain of signals to the next stop, throws and holds the switches for your train.
+[*][b]Orders[/b]: turnback, run through, hold, speed restriction (confirm with [b]!понял[/b]).
+[*][b]Calling-on permission[/b] ([b]!пс[/b]) only with a reason, 20 km/h watched.
+[*][b]Broken train rescue scenario[/b] ([b]!вывод[/b]).
+[*][b]HUD[/b]: corner window and the [b]!панель[/b] window (timetable, messages, route).
+[*]Sandbox: nothing is blocked, violations are only counted.
+[/list]
+
+Start: sit in the cab at a platform and type [b]!рейс[/b]. All commands: [b]!помощь[/b]. The interface is in Russian.
+
+Requires Metrostroi Subway Simulator.
