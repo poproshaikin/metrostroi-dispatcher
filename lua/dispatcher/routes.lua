@@ -137,6 +137,16 @@ function R.Set(S, r, cid)
             local res = R.Reserved[name]
             if res and res.cid ~= cid and res.pos ~= want then return false, "стрелка " .. name .. " занята маршрутом другого поезда" end
             if switchOccupied(sw) then return false, "на стрелке " .. name .. " стоит поезд" end
+            -- a train already past the signal, short of the switch: never throw
+            -- it in front of that train (it would run onto the other track)
+            for _, p in ipairs(G.SwitchPoints(sw)) do
+                if p.path == S.path.raw and (p.x - S.x) * S.dir > 0 then
+                    local lo, hi = math.min(S.x, p.x), math.max(S.x, p.x)
+                    if Line.CarOn(p.path, lo, hi) then
+                        return false, "между светофором и стрелкой " .. name .. " уже поезд"
+                    end
+                end
+            end
         end
     end
     -- close the signal's other MANUAL route first (it stays "opened" otherwise).

@@ -25,16 +25,10 @@ return {
     -- start (a, gate side) -> end (b).
     depotEntry = "101/2",  -- into the depot from Заря, path II (straight on past т4)
     depotExit = "101/1",   -- out by E1 onto path I to Заря
-    -- Signal routes into the depot (by route name). Path II past Заря: ZR16
-    -- straight on past т4 (ZR2-D, ZRP-), ZR4 onto the depot track (ZRAO4+), then
-    -- the throat signal X2 (path I: X1) to canal n by route X2-Dn — the canal exit
-    -- signals D1..D8 stand on the fan tracks of canals 1..8.
-    depotRoutes = {
-        ZR16 = { "ZR2-D" },
-        ZR4 = { "DEPOT-ZR4" },
-        X2 = { "X2-D1", "X2-D2", "X2-D3", "X2-D4", "X2-D5", "X2-D6", "X2-D7", "X2-D8" },
-        X1 = { "X1-D1", "X1-D2", "X1-D3", "X1-D4", "X1-D5", "X1-D6", "X1-D7", "X1-D8" },
-    },
+    -- Signal routes into the depot: NOT marked yet. A guess from the route names
+    -- (ZR16 ZR2-D, ZR4 DEPOT-ZR4, X2-Dn) led onto service tracks, not the canals.
+    -- To be filled from a real run: which route at which signal leads where.
+    depotRoutes = {},
     depotTracks = {
         { name = "1", a = { -5886.61, -7923.08, 546.87 }, b = { -5886.43, -12696.7, 546.79 } },
         { name = "2", a = { -5620.9, -7944.81, 546.92 }, b = { -5621.2, -12719.04, 546.64 } },
