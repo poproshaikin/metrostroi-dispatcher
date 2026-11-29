@@ -669,7 +669,21 @@ end
     last        = Platform | nil,   -- last platform the train stopped at
 }
 ]]
+-- Many modules ask for the same train's state within one server tick (events,
+-- routes, schedule, HUD, invitations): it is computed at most every 0.1 s per
+-- train. Each computation is a Metrostroi track lookup for the cab.
+local stateCache = setmetatable({}, { __mode = "k" })
+local computeState
 function Line.GetState(consist)
+    if not consist then return end
+    local c = stateCache[consist]
+    if c and CurTime() - c.t < 0.1 then return c.st end
+    local st = computeState(consist)
+    stateCache[consist] = { t = CurTime(), st = st }
+    return st
+end
+
+function computeState(consist)
     if not build() or not consist then return end
     local head, driver = findHead(consist)
     if not IsValid(head) then return end
