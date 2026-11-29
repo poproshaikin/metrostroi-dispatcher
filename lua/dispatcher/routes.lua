@@ -249,7 +249,7 @@ local cvStationAuto = CreateConVar("dispatcher_station_auto", "0", FCVAR_ARCHIVE
 
 function R.ApplyStationAuto()
     local list = (Dispatcher.MapConfig or {}).stationAutomation or {}
-    local on = cvStationAuto:GetBool()
+    local on = cvStationAuto:GetBool() or not Dispatcher.IsOn()   -- off: the map runs its own
     local n = 0
     for _, name in ipairs(list) do
         for _, e in ipairs(ents.FindByName(name)) do e:Fire(on and "Enable" or "Disable") n = n + 1 end

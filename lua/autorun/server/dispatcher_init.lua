@@ -49,23 +49,98 @@ local function load()
     local mapFile = "dispatcher/maps/" .. game.GetMap():lower() .. ".lua"
     Dispatcher.MapConfig = file.Exists(mapFile, "LUA") and include(mapFile) or {}
 
-    include("dispatcher/line.lua")
-    include("dispatcher/schedule.lua")
-    include("dispatcher/comms.lua")
-    include("dispatcher/orders.lua")
-    include("dispatcher/depot.lua")
-    include("dispatcher/graph.lua")
-    include("dispatcher/routes.lua")
-    include("dispatcher/invite.lua")
-    include("dispatcher/rescue.lua")
-    include("dispatcher/persist.lua")
-    include("dispatcher/spawn.lua")
-    include("dispatcher/hud.lua")
-    include("dispatcher/debug.lua")
+    -- Everything the modules register (hooks / timers named "Dispatcher*",
+    -- console commands "dispatcher_*") runs only while the dispatcher is on
+    -- (dispatcher_enabled). Not gated: the switch itself, the chat (it answers
+    -- "the dispatcher is off"), the map automation switch (it gives the map its
+    -- automatic turnover back when the dispatcher is off).
+    local UNGATED = { Dispatcher_ChatCommands = true, Dispatcher_StationAuto = true, Dispatcher_Load = true,
+                      dispatcher_toggle = true, dispatcher_reload = true }
+    local hookAdd, timerCreate, ccAdd = hook.Add, timer.Create, concommand.Add
+    local function gated(name, f)
+        if UNGATED[name] or not isfunction(f) then return f end
+        return function(...) if Dispatcher.IsOn() then return f(...) end end
+    end
+    hook.Add = function(ev, name, f, ...)
+        if isstring(name) and name:find("^Dispatcher") then f = gated(name, f) end
+        return hookAdd(ev, name, f, ...)
+    end
+    timer.Create = function(name, delay, reps, f)
+        if isstring(name) and name:find("^Dispatcher") then f = gated(name, f) end
+        return timerCreate(name, delay, reps, f)
+    end
+    concommand.Add = function(name, f, ...)
+        if isstring(name) and name:find("^dispatcher_") and not UNGATED[name] and isfunction(f) then
+            local inner = f
+            f = function(ply, ...)
+                if Dispatcher.IsOn() then return inner(ply, ...) end
+                local msg = "[ДЦХ] Диспетчер выключен (!диспетчер вкл — включить, суперадмин)."
+                if IsValid(ply) then ply:ChatPrint(msg) else print(msg) end
+            end
+        end
+        return ccAdd(name, f, ...)
+    end
+    local ok, err = pcall(function()
+        include("dispatcher/line.lua")
+        include("dispatcher/schedule.lua")
+        include("dispatcher/comms.lua")
+        include("dispatcher/orders.lua")
+        include("dispatcher/depot.lua")
+        include("dispatcher/graph.lua")
+        include("dispatcher/routes.lua")
+        include("dispatcher/invite.lua")
+        include("dispatcher/rescue.lua")
+        include("dispatcher/persist.lua")
+        include("dispatcher/spawn.lua")
+        include("dispatcher/hud.lua")
+        include("dispatcher/debug.lua")
+    end)
+    hook.Add, timer.Create, concommand.Add = hookAdd, timerCreate, ccAdd
+    if not ok then ErrorNoHalt("[Dispatcher] load failed: " .. tostring(err) .. "\n") return end
 
-    MsgC(Color(120, 200, 255), "[Dispatcher] loaded, map config: ",
-        file.Exists(mapFile, "LUA") and mapFile or "none", "\n")
+    MsgC(Color(120, 200, 255), "[Dispatcher] ", Dispatcher.VERSION, " loaded (", Dispatcher.IsOn() and "on" or "OFF",
+        "), map config: ", file.Exists(mapFile, "LUA") and mapFile or "none", "\n")
 end
+
+--------------------------------------------------------------------------------
+-- On / off: dispatcher_enabled, or !диспетчер [вкл|выкл] (superadmin)
+--------------------------------------------------------------------------------
+Dispatcher.VERSION = "0.9.0-beta"
+local cvEnabled = CreateConVar("dispatcher_enabled", "1", FCVAR_ARCHIVE, "Dispatcher on (1) / off (0)")
+function Dispatcher.IsOn() return cvEnabled:GetBool() end
+
+-- Turning off: nothing of it stays in the way — timetables, orders, scenarios,
+-- switch holds and invitations are dropped, the map gets its own automation back.
+local function wentOff()
+    if Dispatcher.Schedule then Dispatcher.Schedule.Assignments = {} end
+    if Dispatcher.Orders then Dispatcher.Orders.Active = {} end
+    if Dispatcher.Rescue then Dispatcher.Rescue.Missions = {} end
+    if Dispatcher.Routes then
+        Dispatcher.Routes.Reserved, Dispatcher.Routes.Done, Dispatcher.Routes.Chains = {}, {}, {}
+    end
+    if Dispatcher.Invite then Dispatcher.Invite.Active, Dispatcher.Invite.Permits = {}, {} end
+end
+
+cvars.AddChangeCallback("dispatcher_enabled", function(_, _, new)
+    local on = tobool(new)
+    if not on then wentOff() end
+    if Dispatcher.Routes and Dispatcher.Routes.ApplyStationAuto then Dispatcher.Routes.ApplyStationAuto() end
+    for _, p in ipairs(player.GetHumans()) do
+        p:ChatPrint(on and "[ДЦХ] Диспетчер включён." or "[ДЦХ] Диспетчер выключен: наряды и маршруты сняты, автоматика станций — у карты.")
+    end
+end, "Dispatcher_Enabled")
+
+concommand.Add("dispatcher_toggle", function(ply, _, args)
+    if IsValid(ply) and not (game.SinglePlayer() or ply:IsSuperAdmin()) then
+        ply:ChatPrint("[ДЦХ] Включать и выключать диспетчер может только суперадмин.") return
+    end
+    local a = string.lower(args[1] or "")
+    local on
+    if a == "вкл" or a == "on" or a == "1" then on = true
+    elseif a == "выкл" or a == "off" or a == "0" then on = false
+    else on = not Dispatcher.IsOn() end
+    RunConsoleCommand("dispatcher_enabled", on and "1" or "0")
+end)
 
 -- Re-include every module without a map change (GMod's auto-refresh does not
 -- always pick up changed included files). Timetables and markup are kept.
