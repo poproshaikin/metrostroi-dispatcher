@@ -147,7 +147,25 @@ function R.Set(S, r, cid)
         if cur ~= want then
             local res = R.Reserved[name]
             if res and res.cid ~= cid and res.pos ~= want then return false, "стрелка " .. name .. " занята маршрутом другого поезда" end
+            -- held for this same train by another signal's route it has not passed
+            -- yet: that is the way it is already on (Перловская: PL2 of PL10M,
+            -- wanted the other way by RC42A behind it)
+            if res and res.cid == cid and not res.pending and res.sig and res.sig ~= S then
+                return false, "стрелка " .. name .. " стоит по маршруту светофора " .. (res.sig.name or "?")
+            end
             if switchOccupied(sw, cid) then return false, "на стрелке " .. name .. " стоит поезд" end
+            -- a switch between the train and this signal: the train runs over it
+            -- before it gets here, it is on its way already — never throw it
+            local c = cid and Line.GetConsist(cid)
+            local st = c and Line.GetState(c)
+            if st and st.onTrack then
+                local d = st.dirPlus and 1 or -1
+                for _, p in ipairs(G.SwitchPoints(sw)) do
+                    if p.path == st.path and (p.x - st.x) * d >= -3 and S.path.raw == st.path and (S.x - p.x) * d >= 0 then
+                        return false, "стрелка " .. name .. " уже на пути поезда, перед светофором"
+                    end
+                end
+            end
             -- a train already past the signal, short of the switch: never throw
             -- it in front of that train (it would run onto the other track)
             for _, p in ipairs(G.SwitchPoints(sw)) do

@@ -22,7 +22,7 @@
 local Line = Dispatcher.Line
 local G = Dispatcher.Graph or {}
 Dispatcher.Graph = G
-G.VERSION = 9 -- bump when the graph's structure changes (rebuilds a cached one after a reload)
+G.VERSION = 10 -- bump when the graph's structure changes (rebuilds a cached one after a reload)
 
 local U2M = 0.01905
 local SWITCH_RADIUS = 50   -- m: a switch this close to a junction belongs to it
@@ -179,7 +179,7 @@ function G.Build()
             end
             local depotList = sig.Name and ((Dispatcher.MapConfig or {}).depotRoutes or {})[sig.Name]
             S.routes[k] = { index = k, name = r.RouteName, next = r.NextSignal, switches = sws, order = order, manual = r.Manual == true,
-                            closed = not r.Manual and onlyRed(sig.LensesStr, r.Lights),   -- red only: the closed state
+                            closed = not r.Manual and not sig.ARSOnly and onlyRed(sig.LensesStr, r.Lights),   -- red only: the closed state (not ARS-only signals: no lamps, their Lights mean nothing)
                             depot = depotList ~= nil and (table.HasValue(depotList, k) or (r.RouteName ~= nil and r.RouteName ~= "" and table.HasValue(depotList, r.RouteName))) }   -- into the depot (no signalling there)
         end
         table.insert(P.signals, S)
