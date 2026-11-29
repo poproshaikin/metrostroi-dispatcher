@@ -159,7 +159,7 @@ function R.Set(S, r, cid)
     end
     local ok = pcall(ent.OpenRoute, ent, r.index)
     if not ok then return false, "светофор не принял маршрут" end
-    for name, want in pairs(r.switches) do R.Reserved[name] = { cid = cid, pos = want, sig = S } end
+    for name, want in pairs(r.switches) do R.Reserved[name] = { cid = cid, pos = want, sig = S, key = R.DoneKey[cid] } end
     hook.Run("Dispatcher_RouteSet", cid, S, r)
     return true
 end
@@ -442,6 +442,19 @@ function R.Choose(S, consist)
     local forced = Dispatcher.Rescue and Dispatcher.Rescue.RouteFor and Dispatcher.Rescue.RouteFor(S, consist)
     if forced then return forced, "plan" end
     local g = G.Get()
+    -- a route this train already got here, for the same next stop: keep it.
+    -- Never decide again under a moving train (in a yard the track under the
+    -- cab flickers between parallel paths, and a second decision may differ).
+    for _, r in ipairs(S.routes) do
+        if not isFallback(r) and next(r.switches) ~= nil and R.IsSet(S, r) then
+            local mine = true
+            for name in pairs(r.switches) do
+                local res = R.Reserved[name]
+                if not res or res.cid ~= consist.id or res.pending or res.key ~= R.DoneKey[consist.id] then mine = false break end
+            end
+            if mine then return nil, "set" end
+        end
+    end
     local want, pl = plannedPath(consist)
     -- into the depot: a depot entry signal takes its depot route first (it is
     -- where the chain to the depot ends, so the chain does not hold it)
@@ -506,8 +519,11 @@ function R.Choose(S, consist)
             end
             return best
         end
-        local r = pick(function(r, P) return (want == "depot" and P.kind == "depotlink") or P.id == want end)
-            or (want ~= "depot" and pick(function(r, P) return P.reach[want] end))
+        -- into the depot only by the map config (depotRoutes / depotWays): a
+        -- route merely "towards the depot" may well be a service track
+        -- (Чапаевская M14-15). Anything else: leave the signal to the driver.
+        if want == "depot" then return nil, "set" end
+        local r = pick(function(r, P) return P.id == want end) or pick(function(r, P) return P.reach[want] end)
         if r then return r, "plan" end
     end
     -- no plan (or it does not go through here): keep what is set by hand, else straight
@@ -543,18 +559,23 @@ hook.Add("Think", "Dispatcher_AutoRoutes", function()
         local done = R.Done[c.id] or {}
         R.Done[c.id] = done
         local ahead = R.SignalsAhead(st, AUTO_DIST)
-        -- forget signals this train is no longer approaching
+        -- forget signals this train is no longer approaching — after a while:
+        -- in a yard a signal drops out of the list and back as the track under
+        -- the cab flickers; deciding again then could throw switches in front
         local near = {}
         for _, a in ipairs(ahead) do near[a.S] = true end
-        for S in pairs(done) do if not near[S] then done[S] = nil end end
+        for S, t in pairs(done) do
+            if near[S] then done[S] = CurTime()
+            elseif CurTime() - t > 30 then done[S] = nil end
+        end
 
         for _, a in ipairs(ahead) do
             if done[a.S] then continue end
             local r, why, chain, ci, pl = R.Choose(a.S, c)
-            if not r then done[a.S] = true continue end
+            if not r then done[a.S] = CurTime() continue end
             local ok, err = R.Set(a.S, r, c.id)
             if ok then
-                done[a.S] = true
+                done[a.S] = CurTime()
                 if chain then
                     -- hold the rest of the way now, and say it once
                     R.ReserveAhead(c.id, chain, ci)
