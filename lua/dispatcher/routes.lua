@@ -222,6 +222,22 @@ function R.SignalsAhead(st, maxDist, any)   -- any: every signal, not only route
     return list
 end
 
+-- The exit signal of the depot canal the train stands on: canals are not in the
+-- track data, so nothing is "ahead" of a train standing there. Map config
+-- depotExitSignals[track] names it, else the signal "D<track>" (Чапаевская: D5
+-- at the gate of canal 5).
+function R.DepotExitSignal(consist)
+    local D = Dispatcher.Depot
+    local ds = D and consist and D.State(consist)
+    if not ds or not ds.track then return end
+    local g = G.Get()
+    if not g then return end
+    local name = ((Dispatcher.MapConfig or {}).depotExitSignals or {})[ds.track.name] or ("D" .. ds.track.name)
+    for _, S in ipairs(g.signals) do
+        if S.name == name then return S end
+    end
+end
+
 -- Path the timetable wants next (nil if no timetable)
 local function plannedPath(consist)
     local S = Dispatcher.Schedule
@@ -559,6 +575,28 @@ hook.Add("Think", "Dispatcher_AutoRoutes", function()
         local done = R.Done[c.id] or {}
         R.Done[c.id] = done
         local ahead = R.SignalsAhead(st, AUTO_DIST)
+        -- on a depot canal (off the track data): its exit signal, and only the
+        -- route a chain from it to the next stop takes (no guessing in the depot)
+        if #ahead == 0 then
+            local XS = R.DepotExitSignal(c)
+            local _, npl = plannedPath(c)
+            if XS and npl and not done[XS] then
+                done[XS] = CurTime()
+                local chain = R.FindChain(XS.path, XS.x - XS.dir * 2, XS.dir, goalsFor(npl))
+                local step = chain and chain.steps[1]
+                if step and step.S == XS and not step.rev and not R.IsSet(XS, step.r) then
+                    local ok, err = R.Set(XS, step.r, c.id)
+                    if ok then
+                        R.ReserveAhead(c.id, chain, 1)
+                        Dispatcher.Comms.Say(c.id, Format("Светофор %s: маршрут %s приготовлен.", XS.name or "?", describeTarget(XS, step.r)))
+                    else
+                        done[XS] = CurTime() - 20   -- try again in ~10 s
+                        Dispatcher.Comms.Say(c.id, Format("Светофор %s: маршрут %s пока не готов — %s. Ожидайте.",
+                            XS.name or "?", describeTarget(XS, step.r), err))
+                    end
+                end
+            end
+        end
         -- forget signals this train is no longer approaching — after a while:
         -- in a yard a signal drops out of the list and back as the track under
         -- the cab flickers; deciding again then could throw switches in front
@@ -608,6 +646,10 @@ concommand.Add("dispatcher_route", function(ply, _, args)
     local c = Line.GetPlayerConsist(ply)
     local st = c and Line.GetState(c)
     local ahead = R.SignalsAhead(st, ASK_DIST)
+    if #ahead == 0 and c then
+        local XS = R.DepotExitSignal(c)   -- standing on a depot canal
+        if XS then ahead = { { S = XS, dist = 0 } } end
+    end
     local a = ahead[1]
     if not a then
         -- say what is near, to tell "none" from "facing the other way"
