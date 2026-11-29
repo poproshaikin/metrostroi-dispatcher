@@ -144,6 +144,9 @@ concommand.Add("dispatcher_trip", function(ply, _, args)
     -- !рейс депо: from here straight into the depot (over the depot entry platform)
     local toDepot = args[1] and (Line.Lower(args[1]) == "депо" or Line.Lower(args[1]) == "depot")
     local count = toDepot and 6 or math.Clamp(tonumber(args[1]) or 2, 1, 20)   -- trips from a platform, circles from the depot
+    -- turnbacks are planned for this train's length (dead ends it fits in)
+    S.PlanLen = c and S.TrainLength(c)
+    timer.Simple(0, function() S.PlanLen = nil end)
 
     -- From the depot: depot track -> line -> back to a depot track
     local D = Dispatcher.Depot
@@ -490,7 +493,7 @@ concommand.Add("dispatcher_depot_entry", setEnd(D.SetEntry, "заезд"))
 concommand.Add("dispatcher_export", function(ply)
     if IsValid(ply) and not allowed(ply) then return end
     local cfg = table.Copy(Dispatcher.MapConfig or {})
-    cfg.sidings = Line.SidingDefs(true)   -- marked ones; reverse uses are found again on load
+    cfg.sidings = Line.SidingDefs()
     cfg.stopMarks = util.JSONToTable(file.Read("dispatcher/stopmarks_" .. game.GetMap():lower() .. ".json", "DATA") or "") or cfg.stopMarks
     local dd = D.Data()
     cfg.depotTracks, cfg.depotExit, cfg.depotEntry = dd.tracks, dd.exit, dd.entry

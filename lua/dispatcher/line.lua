@@ -133,7 +133,6 @@ local function build()
         -- first) and / or left onto the departure platform from its far end (cab
         -- change there again): Перловская т3 for trains from Заря
         sd.reverseIn, sd.reverseOut = def.reverseIn and true or nil, def.reverseOut and true or nil
-        sd.auto     = def.auto and true or nil   -- found on the graph, not marked
         sd.opposite = st.platforms[def.from == 1 and 2 or 1]
         sd.path     = path
         sd.xEnd     = def.x
@@ -198,34 +197,18 @@ end
 --------------------------------------------------------------------------------
 local SIDINGS_FILE = "dispatcher/sidings_" .. game.GetMap():lower() .. ".json"
 
--- manualOnly: without the ones found on the graph (Routes: reverse use of a
--- marked dead end) — for saving / exporting
-function Line.SidingDefs(manualOnly)
+function Line.SidingDefs()
     if not Line._sidingDefs then
         Line._sidingDefs = util.JSONToTable(file.Read(SIDINGS_FILE, "DATA") or "") or {}
     end
     -- map config first; a saved siding with the same name replaces it
-    local list, byName, use = {}, {}, {}
+    local list, byName = {}, {}
     local function add(d)
         if byName[d.name] then list[byName[d.name]] = d else list[#list + 1] = d; byName[d.name] = #list end
-        if d.station and d.path then use[d.station .. "/" .. (d.from or 0) .. "/" .. d.path] = true end
     end
     for _, d in ipairs((Dispatcher.MapConfig or {}).sidings or {}) do add(d) end
     for _, d in ipairs(Line._sidingDefs) do add(d) end
-    if not manualOnly then
-        for _, d in ipairs(Line._autoSidingDefs or {}) do
-            -- a marked one for the same use wins
-            if not byName[d.name] and not use[d.station .. "/" .. d.from .. "/" .. d.path] then add(d) end
-        end
-    end
     return list
-end
-
--- Sidings found on the graph (reverse use of marked dead ends), set by Routes
-function Line.SetAutoSidings(list)
-    if util.TableToJSON(list) == util.TableToJSON(Line._autoSidingDefs or {}) then return end
-    Line._autoSidingDefs = list
-    Line._sidingsVersion = (Line._sidingsVersion or 0) + 1
 end
 
 local function saveSidings()
@@ -290,9 +273,12 @@ function Line.PlatformByKey(key)
 end
 
 -- Can a train that arrived at `platform` turn back here (dead end or crossover)?
-function Line.CanTurnBack(platform)
+function Line.CanTurnBack(platform, len)
     if not platform or platform.siding then return false end
     if platform.turnHere or #Line.SidingsFor(platform) > 0 then return true end
+    -- any way over the graph with cab changes (the station's dead ends, its platforms)
+    local R = Dispatcher.Routes
+    if R and R.PlanTurnback and R.PlanTurnback(platform, len) then return true end
     local list = Dispatcher.MapConfig and Dispatcher.MapConfig.turnbacks or {}
     for _, id in ipairs(list) do if id == platform.station.id then return true end end
     return false

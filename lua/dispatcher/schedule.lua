@@ -105,6 +105,17 @@ end
 -- Finish `trip` with a turnover at its last stop. With a siding marked for that
 -- platform: unload there, go into the siding, change cabs. Without: a flat
 -- dispatcher_turnover. Returns the platform and time the next trip departs.
+-- Length of the train the timetable is being built for (m): set by the caller
+-- (!рейс, orders) before building; turnbacks only use dead ends it fits in.
+S.PlanLen = nil
+function S.TrainLength(consist)
+    local L = 0
+    for _, w in ipairs(consist and consist.wagons or {}) do
+        if IsValid(w) then L = L + (w:OBBMaxs().x - w:OBBMins().x) * 0.01905 + 1 end
+    end
+    return L > 0 and L or nil
+end
+
 function S.AppendTurnover(trip)
     local last = trip.stops[#trip.stops]
     if last.platform.siding then return Line.OppositePlatform(last.platform), last.dep and (last.dep + 60) end
@@ -113,6 +124,24 @@ function S.AppendTurnover(trip)
     -- crossover. The next trip starts from this same platform (third value).
     if last.platform.turnHere then
         return opposite, last.arr + cvUnload:GetInt() + cvCab:GetInt(), last.platform
+    end
+    -- The way over the track graph with cab changes (dead end, platforms) for a
+    -- train this long; its cab changes become the stops and their times.
+    local R = Dispatcher.Routes
+    local plan = R and R.PlanTurnback and R.PlanTurnback(last.platform, S.PlanLen)
+    if plan then
+        local cab, unload = cvCab:GetInt(), cvUnload:GetInt()
+        last.dwell = unload + (plan.revA and cab or 0)
+        if not plan.siding then
+            -- cab changes on the platforms only (over crossovers)
+            S.Recalc(trip)
+            return plan.B, last.arr + last.dwell + 60 + (plan.revB and cab or 0)
+        end
+        trip.stops[#trip.stops + 1] = { platform = plan.siding, run = S.RunTime(last.platform, plan.siding),
+                                        dwell = cab, outReversed = plan.revB or nil }
+        S.Recalc(trip)
+        local s = trip.stops[#trip.stops]
+        return plan.B, s.dep + s.run + 20 + cvDwell:GetInt() + (plan.revB and cab or 0)
     end
     local sd = Line.SidingFor(last.platform)
     if not sd then
@@ -329,7 +358,7 @@ local function nextDepAfter(trip)
     local last = trip.stops[#trip.stops]
     if last.depotEnd then return end
     if last.platform.siding then
-        return last.dep and (last.dep + last.run + 20 + cvDwell:GetInt() + (last.platform.reverseOut and cvCab:GetInt() or 0))
+        return last.dep and (last.dep + last.run + 20 + cvDwell:GetInt() + ((last.outReversed or last.platform.reverseOut) and cvCab:GetInt() or 0))
     end
     if last.platform.turnHere then return last.arr + cvUnload:GetInt() + cvCab:GetInt() end
     return last.arr + cvTurn:GetInt()
@@ -416,7 +445,15 @@ end
 -- Short turn: end the current trip at `platform` (+ its siding, if marked),
 -- rebuild the rest of the shift from the opposite platform.
 -- ensureReturn: on the last trip still add one trip back to the terminal.
+local turnBack
 function S.TurnBack(a, platform, ensureReturn)
+    S.PlanLen = a.len   -- the turnback is planned for this train's length
+    local ok = turnBack(a, platform, ensureReturn)
+    S.PlanLen = nil
+    return ok
+end
+
+function turnBack(a, platform, ensureReturn)
     local trip = a.trips[a.ti]
     local _, j = findStop(trip, platform)
     if not j or j < 2 then return false end
@@ -443,7 +480,8 @@ function S.Assign(consist, trips)
     if not consist or not trips or #trips == 0 then return end
     -- wagons: the train the timetable belongs to; it follows them through coupling
     -- (another train attached) and uncoupling (cars left behind), see S.Reconcile
-    local a = { cid = consist.id, trips = trips, ti = 1, started = Line.Now(), wagons = table.Copy(consist.wagons) }
+    local a = { cid = consist.id, trips = trips, ti = 1, started = Line.Now(), wagons = table.Copy(consist.wagons),
+                len = S.TrainLength(consist) }
     trips[1].cur = 1
     -- The train is already standing at the first platform
     local st = Line.GetState(consist)

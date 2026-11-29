@@ -311,7 +311,7 @@ local function plannedPath(consist)
     -- out of a dead end left onto its platform from the far end: the train
     -- reaches that platform running against its direction (3rd value)
     local cur = trip.stops[trip.cur or 1]
-    local rev = cur and cur.platform.siding and cur.platform.reverseOut and pl == cur.platform.opposite or nil
+    local rev = cur and cur.platform.siding and (cur.outReversed or cur.platform.reverseOut) and pl == cur.platform.opposite or nil
     return pl.path and pl.path.id, pl, rev
 end
 
@@ -329,6 +329,7 @@ end
 -- Rescue.Plan, without cab changes (a trip changes cabs only at stops).
 --------------------------------------------------------------------------------
 local PLAN_RANGE = 8000   -- m of track to search
+local STOP_OVERRUN_M = 15  -- m past a stop mark still "stopped at it"
 local PLAN_WRONG = 2
 local PLAN_ALT   = 5      -- m per switch in "-"
 
@@ -395,7 +396,33 @@ end
 -- Chain { steps = { {S, r} | {rev = siding}... }, cost } from (P, x, d) to one
 -- of goals, or nil. opts.reverse: the train may also change cabs in a marked
 -- dead end on the way ({rev = siding} step), for a target behind a turnover.
-local PLAN_REV = 300   -- m: a cab change in a dead end
+local PLAN_REV = 300   -- m: a cab change (dead end or platform)
+local FIT_CLEAR = 10   -- m between a switch / join and the train after a cab change
+local DEFAULT_LEN = 100
+
+-- Is there a switch or a join of the track graph under a train standing on graph
+-- path gP with its tail at tailX and head at headX (m)? Behind the tail it must be
+-- FIT_CLEAR clear; right at the head is fine (a dead end's mark stands just
+-- before its far switch: Заря т3 / т4 at ZRP).
+local function switchBetween(gP, tailX, headX)
+    local a, b
+    if tailX < headX then a, b = tailX - FIT_CLEAR, headX - 3 else a, b = headX + 3, tailX + FIT_CLEAR end
+    for _, J in ipairs(gP.junctions) do if J.hostX > a and J.hostX < b then return true end end
+    if gP.ends.start and 0 > a and 0 < b then return true end
+    if gP.ends["end"] and gP.length > a and gP.length < b then return true end
+    for _, sw in ipairs(ents.FindByClass("gmod_track_switch")) do
+        for _, p in ipairs(G.SwitchPoints(sw)) do
+            if p.path == gP.raw and p.x > a and p.x < b then return true end
+        end
+    end
+    return false
+end
+
+-- Cab changes on the graph (opts.reverse): the train, head at x running d, of
+-- opts.len metres, stops and changes cabs; the new head is where the tail was.
+--   in a marked dead end (opts.station: only that station's) — when it fits:
+--     the tail on the same path and no switch / join under the train;
+--   on a platform of opts.revPlatforms (arrival / departure platform of a turnback).
 function R.FindChain(P, x, d, goals, opts)
     if not P or not goals then return end
     local open, seen = { { P = P, x = x, d = d, cost = 0 } }, {}
@@ -427,15 +454,34 @@ function R.FindChain(P, x, d, goals, opts)
             local dd = (s.x - n.x) * n.d
             if s.dir == n.d and dd > -1 and isRouteSignal(s) and (not sd or dd < sd) then S, sd = s, dd end
         end
-        -- a dead end before it: change cabs there and go back
+        -- a cab change before it
         if opts and opts.reverse then
+            local L = opts.len or DEFAULT_LEN
+            local function reverseAt(place, headX, gd, extra)
+                open[#open + 1] = { P = n.P, x = headX - n.d * L, d = -n.d, prev = n, rev = place,
+                                    cost = n.cost + math.max(gd, 0) * w + PLAN_REV + (extra or 0) }
+            end
             for _, sdg in ipairs(Line.GetSidings()) do
+                if opts.station and sdg.station ~= opts.station then continue end
+                if opts.busy and opts.busy(sdg) then continue end
                 local sdir = sdg.dir and 1 or -1
                 local gd = sdg.path == n.P.raw and (sdg.xEnd - n.x) * n.d
                 if gd and sdir == n.d and gd >= -40 and (not sd or gd <= sd) then
-                    open[#open + 1] = { P = n.P, x = sdg.xEnd, d = -n.d, prev = n, rev = sdg,
-                                        cost = n.cost + math.max(gd, 0) * w + PLAN_REV }
+                    local tail = sdg.xEnd - n.d * L
+                    -- the whole train in the dead end, clear of its switches
+                    if tail >= 0 and tail <= n.P.length and not switchBetween(n.P, tail, sdg.xEnd) then
+                        reverseAt(sdg, sdg.xEnd, gd, opts.bias and opts.bias(sdg))
+                    end
                 end
+            end
+            for _, pl in ipairs(opts.revPlatforms or {}) do
+                if pl.path ~= n.P.raw then continue end
+                local pdir = pl.dir and 1 or -1
+                -- stopping at its stop mark running its way, or at its far end
+                -- running the other way (onto it from the back)
+                local stopX = (pdir == n.d) and pl.xEnd or (pl.xStart or pl.xEnd)
+                local gd = (stopX - n.x) * n.d
+                if gd >= -STOP_OVERRUN_M and (not sd or gd <= sd) then reverseAt(pl, stopX, gd) end
             end
         end
         -- a goal before it
@@ -465,47 +511,45 @@ function R.FindChain(P, x, d, goals, opts)
     end
 end
 
---------------------------------------------------------------------------------
--- Reverse use of a turnback dead end, found on the graph
---
--- A dead end marked for trains arriving on platform A (on into it, out onto
--- platform B) may serve trains arriving on B too: change cabs at B, back into
--- the dead end, change cabs, out onto A from its far end, change cabs, depart.
--- (Перловская т3: marked from path II, used so from path I by trains from Заря.)
--- Added as an automatic siding only where route chains exist for both legs on
--- the graph; re-checked when the graph or the marked sidings change.
---------------------------------------------------------------------------------
-local revKey
-function R.UpdateReverseSidings()
+-- Turnback at platform A (the train arrived there): the cheapest way, over the
+-- graph with cab changes, to stand on the opposite platform B ready to depart.
+-- len: the train's length (dead ends it does not fit are not used); exceptCid:
+-- dead ends another train stands in are not used. Returns
+--   { B, siding = dead end used or nil, revA = cab change at A first,
+--     revB = reaching B from its far end, cab change there, steps, cost } or nil.
+local turnCache = {}
+function R.PlanTurnback(A, len, exceptCid)
     local g = G.Get()
-    if not g then return end
-    local key = tostring(g) .. ":" .. tostring(g.placed) .. ":" .. util.TableToJSON(Line.SidingDefs(true))
-    if key == revKey then return end
-    revKey = key
-    local auto = {}
-    for _, sd in ipairs(Line.GetSidings()) do
-        if sd.auto or sd.reverseIn then continue end
-        local A, B = sd.station.platforms[sd.from], sd.opposite
-        local PB, PS = B and B.path and g.paths[B.path.id], sd.path and g.paths[sd.path.id]
-        if not A or not PB or not PS then continue end
-        -- leg 1: from B backwards into the dead end
-        local c1 = R.FindChain(PB, B.xEnd, B.dir and -1 or 1, goalsFor(sd))
-        -- leg 2: out of the dead end onto A, reaching it from its far end
-        local c2 = c1 and R.FindChain(PS, sd.xEnd, sd.dir and -1 or 1, goalsFor(A, true))
-        if c1 and c2 then
-            auto[#auto + 1] = { name = Format("%s (с %s пути)", sd.name, B.index == 1 and "I" or "II"),
-                station = sd.station.id, from = B.index, path = sd.path.id, x = sd.xEnd, dir = sd.dir,
-                reverseIn = true, reverseOut = true, auto = true }
+    if not g or not A or A.siding or A.depot or not A.path then return end
+    local B = Line.OppositePlatform(A)
+    local PA, PB = g.paths[A.path.id], B and B.path and g.paths[B.path.id]
+    if not PA or not PB then return end
+    len = len or DEFAULT_LEN
+    local key = table.concat({ A.key, math.floor(len / 5), tostring(g), Line._sidingsVersion or 0, exceptCid or "" }, ":")
+    local c = turnCache[key]
+    if c and CurTime() - c.t < 30 then return c.plan or nil end
+    local prefer = ((Dispatcher.MapConfig or {}).turnbackPrefer or {})[A.station.id]
+    local goals = { { P = PB, x = B.xEnd, dir = B.dir and 1 or -1, window = (B.length or 0) + 20 } }
+    local chain = R.FindChain(PA, A.xEnd, A.dir and 1 or -1, goals, {
+        reverse = true, len = len, station = A.station, revPlatforms = { A, B },
+        busy = function(sd) return Line.SidingBusy(sd, exceptCid and { id = exceptCid } or nil) end,
+        -- the dead end the station's own automatic turnover uses: a little cheaper
+        bias = function(sd) return (prefer and sd.name == prefer) and -150 or 0 end,
+    })
+    local plan
+    if chain then
+        plan = { B = B, steps = chain.steps, cost = chain.cost }
+        for _, st in ipairs(chain.steps) do
+            if st.rev then
+                if st.rev.siding then plan.siding = plan.siding or st.rev
+                elseif st.rev == A then plan.revA = true
+                elseif st.rev == B then plan.revB = true end
+            end
         end
     end
-    Line.SetAutoSidings(auto)
-    if #auto > 0 then
-        local names = {}
-        for _, d in ipairs(auto) do names[#names + 1] = d.name end
-        print("[Dispatcher] Reverse turnbacks found on the graph: " .. table.concat(names, ", "))
-    end
+    turnCache[key] = { t = CurTime(), plan = plan or false }
+    return plan
 end
-timer.Create("Dispatcher_ReverseSidings", 10, 0, function() R.UpdateReverseSidings() end)
 
 -- Hold the switches of the chain's later steps for this train (not thrown yet):
 -- another train's route that needs them the other way waits.
