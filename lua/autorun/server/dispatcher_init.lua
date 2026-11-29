@@ -119,6 +119,8 @@ local function wentOff()
         Dispatcher.Routes.Reserved, Dispatcher.Routes.Done, Dispatcher.Routes.Chains = {}, {}, {}
     end
     if Dispatcher.Invite then Dispatcher.Invite.Active, Dispatcher.Invite.Permits = {}, {} end
+    -- station clocks back to their own interval
+    for _, e in ipairs(ents.FindByClass("gmod_track_clock_interval")) do e:SetNW2Float("DCX_Dep", 0) end
 end
 
 cvars.AddChangeCallback("dispatcher_enabled", function(_, _, new)
