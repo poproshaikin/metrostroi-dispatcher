@@ -99,10 +99,12 @@ local function textH(font)
 end
 
 -- schedule state -> text of the pill, its colour
+-- On the run it is a forecast of the arrival against the plan (from the distance
+-- left), not a fact: "отставание" / "опережение"
 local function devPill(d, tol)
     if math.abs(d) <= tol then return "по графику", C.ok end
-    if d > 0 then return "+" .. mmss(d) .. " опоздание", C.late end
-    return "−" .. mmss(d) .. " раньше", C.early
+    if d > 0 then return "отставание " .. mmss(d), C.late end
+    return "опережение " .. mmss(d), C.early
 end
 
 local layout
