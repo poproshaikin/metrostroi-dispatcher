@@ -645,7 +645,7 @@ concommand.Add("dispatcher_route", function(ply, _, args)
     local ok, err = R.Set(S, pick, c.id)
     local done = R.Done[c.id] or {}
     R.Done[c.id] = done
-    done[S] = true   -- the automatic one must not overrule a manual choice
+    done[S] = CurTime()   -- the automatic one must not overrule a manual choice
     Dispatcher.Comms.Say(c.id, ok and Format("Светофор %s: маршрут %s приготовлен.", S.name or "?", describeTarget(S, pick))
         or Format("Маршрут %s приготовить нельзя: %s.", describeTarget(S, pick), err))
 end)
