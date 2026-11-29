@@ -819,8 +819,10 @@ hook.Add("Think", "Dispatcher_LineEvents", function()
             -- while standing at a platform must not count as a departure).
             local departed
             if pl.siding then
-                -- creeping up to the buffer with the same cab is not a departure
-                departed = mem.moveStart ~= nil and st.head ~= mem.arrivedHead
+                -- creeping up to the buffer with the same cab is not a departure;
+                -- out after a cab change, or on past the mark with the same cab
+                -- (Заря т4 -> the depot behind it) is
+                departed = mem.moveStart ~= nil and (st.head ~= mem.arrivedHead or st.at ~= pl)
             else
                 departed = st.at ~= pl and mem.moveStart ~= nil
             end
