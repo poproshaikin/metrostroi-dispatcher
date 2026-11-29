@@ -537,6 +537,7 @@ hook.Add("Dispatcher_Arrive", "Dispatcher_Schedule", function(consist, st, platf
             end
 
             s.factArr, s.stopError = now, stopError
+            s.missed = nil   -- backed up to it after all
             trip.cur = j
             hook.Run("Dispatcher_StopArrive", consist.id, trip, s, now - s.arr)
             if j == #trip.stops and not a.trips[a.ti + 1] then advanceTrip(a, consist.id) end
@@ -585,10 +586,25 @@ timer.Create("Dispatcher_ScheduleWatch", 0.5, 0, function()
         for _, c in ipairs(Line.GetConsists()) do
             if c.id ~= cid then continue end
             local st = Line.GetState(c)
+            local pl = nxt.platform
+            -- past the stop mark on its path: up to OVERRUN_BACK m the driver may
+            -- back up to it (say so once, when the train stands); beyond, missed
+            if st and st.onTrack and st.path == pl.path and pl.xEnd then
+                local past = (st.x - pl.xEnd) * (pl.dir and 1 or -1)
+                if past > Line.STOP_OVERRUN and past <= Line.OVERRUN_BACK then
+                    if st.stopped and not nxt.overrunTold then
+                        nxt.overrunTold = true
+                        Dispatcher.Comms.Say(cid, Format("%s: проезд знака остановки на %.0f м. Осадите поезд к знаку.", pl.title, past))
+                    end
+                    continue
+                end
+            end
             -- the next stop mark ahead is already beyond nxt: nxt was passed
             local dBeyond = st and st.stop and st.stop ~= nxt.platform and Line.Distance(cur.platform, st.stop)
             local dNext = Line.Distance(cur.platform, nxt.platform)
-            if dBeyond and dNext and dBeyond > dNext then
+            local farPast = not (st and st.path == pl.path and pl.xEnd)
+                or (st.x - pl.xEnd) * (pl.dir and 1 or -1) > Line.OVERRUN_BACK
+            if dBeyond and dNext and dBeyond > dNext and farPast then
                 nxt.missed = true
                 hook.Run("Dispatcher_StopMissed", cid, trip, nxt)
             end

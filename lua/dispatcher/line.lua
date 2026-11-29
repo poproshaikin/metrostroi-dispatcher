@@ -25,6 +25,8 @@ Dispatcher.Line = Line
 local U2M          = 0.01905  -- source units -> metres
 local CAB_FRONT    = 470      -- local X of the wagon's cab end, units
 local STOP_OVERRUN = 15       -- metres past the stop mark still counted "at platform"
+local OVERRUN_BACK = 60       -- metres past it a driver may still back up to the mark (not a missed stop)
+Line.STOP_OVERRUN, Line.OVERRUN_BACK = STOP_OVERRUN, OVERRUN_BACK
 local STOP_SPEED   = 1.5      -- km/h, below this the train is "stopped" (physics jitter at rest)
 local MOVE_SPEED   = 2        -- km/h, above this a stopped train "started moving"
 local SIDING_ACCEPT = 80      -- metres short of a siding's stop mark still counted "in the siding"
@@ -824,7 +826,14 @@ hook.Add("Think", "Dispatcher_LineEvents", function()
                 -- (Заря т4 -> the depot behind it) is
                 departed = mem.moveStart ~= nil and (st.head ~= mem.arrivedHead or st.at ~= pl)
             else
-                departed = st.at ~= pl and mem.moveStart ~= nil
+                -- left it FORWARD: the head beyond the stop mark (+ overrun) on its
+                -- path, or on another path. Backing up to the mark after an overrun,
+                -- or creeping up to it, is not a departure.
+                local ahead = true
+                if st.path == pl.path then
+                    ahead = (st.x - pl.xEnd) * (pl.dir and 1 or -1) > STOP_OVERRUN
+                end
+                departed = st.at ~= pl and mem.moveStart ~= nil and ahead
             end
             if departed then
                 mem.arrived = nil
