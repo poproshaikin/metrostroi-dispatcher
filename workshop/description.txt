@@ -35,13 +35,6 @@
 [*]На Chapaevskaya Line диспетчер на время работы выключает встроенный автооборот станций (иначе они спорят за стрелки). Вернуть: [b]dispatcher_station_auto 1[/b].
 [/list]
 
-[h2]Известное[/h2]
-[list]
-[*]Депо Chapaevskaya: путь в канаву 5 проверен, в 1–4 и 6–8 построен по данным карты.
-[*]Сама карта Chapaevskaya Line использует светофоры типов, которых нет в Metrostroi: в консоли бывает спам ошибок gmod_track_signal/init.lua:624. Это не аддон.
-[*]Знаки остановки на платформах Chapaevskaya не размечены: точность остановки считается от конца платформы.
-[/list]
-
 Нужен Metrostroi Subway Simulator. Сообщайте об ошибках в комментариях: что делали, сообщения ДЦХ и ошибку из консоли (~), если была.
 
 -----
@@ -69,3 +62,5 @@ A train dispatcher bot that works by itself: gives you a timetable, sets the rou
 Start: sit in the cab at a platform and type [b]!рейс[/b]. All commands: [b]!помощь[/b]. The interface is in Russian.
 
 Requires Metrostroi Subway Simulator.
+
+Слава Украине!
