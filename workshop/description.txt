@@ -1,6 +1,8 @@
-[h1]ДЦХ — диспетчер для Metrostroi (бета)[/h1]
+[h1]ДЦХ-бот — автодиспетчер для Metrostroi (бета)[/h1]
 
-Поездной диспетчер, который работает за вас: выдаёт наряд, ведёт по графику, сам готовит маршруты, даёт приказы и разбирает смену.
+Поездной диспетчер-бот, который работает сам: выдаёт наряд, ведёт по графику, сам готовит маршруты, даёт приказы и разбирает смену. Живой диспетчер не нужен — играть можно и в одиночку.
+
+[i]Не путать с аддоном Metrostroi Dispatcher (Alexell): тот даёт инструменты живому игроку-диспетчеру на сервере, а ДЦХ-бот всё делает сам.[/i]
 
 [b]⚠ Бета. Проверено только на карте Chapaevskaya Line (gm_metro_chapaevskaya_line_redux).[/b] На других картах аддон загрузится, но может вести себя непредсказуемо: ставить не те маршруты, не находить тупики и депо. Используйте на свой риск. Выключить целиком: [b]!диспетчер выкл[/b].
 
@@ -44,9 +46,11 @@
 
 -----
 
-[h1]ДЦХ — dispatcher for Metrostroi (beta)[/h1]
+[h1]DCX bot — automatic dispatcher for Metrostroi (beta)[/h1]
 
-A train dispatcher bot: gives you a timetable, sets the routes itself, issues orders and reviews your shift.
+A train dispatcher bot that works by itself: gives you a timetable, sets the routes, issues orders and reviews your shift. No human dispatcher needed, works in single player.
+
+[i]Not the same as the Metrostroi Dispatcher addon by Alexell (tools for a human dispatcher on a server).[/i]
 
 [b]⚠ Beta. Tested only on Chapaevskaya Line (gm_metro_chapaevskaya_line_redux).[/b] On other maps it loads but may behave unpredictably (wrong routes, turnbacks or depot not found). Use at your own risk. Turn it off completely: [b]!диспетчер выкл[/b] (or dispatcher_enabled 0).
 

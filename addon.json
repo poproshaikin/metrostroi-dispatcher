@@ -1,5 +1,5 @@
 {
-	"title"       : "Metrostroi Dispatcher (ДЦХ) — beta",
+	"title"       : "ДЦХ-бот — автодиспетчер для Metrostroi (график, маршруты, обороты) [beta]",
 	"type"        : "servercontent",
 	"tags"        : [ "realism", "roleplay" ],
 	"ignore"      :
