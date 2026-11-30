@@ -289,13 +289,18 @@ end
 -- pushing the cars together with motors (that blew one up).
 local function couplePoint(c) return c:LocalToWorld(c.CouplingPointOffset or Vector(65, 0, 0)) end
 
-local function placeCar(ent, path, xCenter, s, rot)
+-- flat: level body (before Spawn). Metrostroi ties each bogey to the body by an
+-- axis constraint that keeps their relative pitch from the moment the car is
+-- created, and gives the rear bogey (turned 180) its angle by adding angles —
+-- right only for a level body. Created on a gradient, the far bogeys stay
+-- crooked for good. So: create level, tilt to the gradient after.
+local function placeCar(ent, path, xCenter, s, rot, flat)
     local pos, dir = SP.TrackAt(path, xCenter)
     local fwd = dir * (s * (rot and -1 or 1))
     ent:SetPos(pos + Vector(0, 0, 60))
     -- keep the gradient: with the body level on a slope the end bogeys sink into or float above the rails
     local a = fwd:Angle()
-    ent:SetAngles(Angle(a.p, a.y, 0))
+    ent:SetAngles(Angle(flat and 0 or a.p, a.y, 0))
     for _, part in ipairs({ ent.FrontBogey, ent.RearBogey, ent.FrontCouple, ent.RearCouple }) do
         if IsValid(part) and part.SpawnPos then
             part:SetPos(ent:LocalToWorld(part.SpawnPos))
@@ -328,7 +333,7 @@ function SP.SpawnTrain(fam, wagnum, path, xFront, dirPlus, owner, onFail)
         if not IsValid(ent) then break end
         ent.DispatcherSpawned = true
         ent.Owner = owner
-        placeCar(ent, path, xNextFront - s * 9.75, s, rot)   -- rough spot, the model is not loaded yet
+        placeCar(ent, path, xNextFront - s * 9.75, s, rot, true)   -- rough spot, level (see placeCar), the model is not loaded yet
         ent:Spawn()
         ent:Activate()
         local len = (ent:OBBMaxs().x - ent:OBBMins().x) * U2M
