@@ -366,8 +366,14 @@ function SP.SpawnTrain(fam, wagnum, path, xFront, dirPlus, owner, onFail)
     if #trains == 0 then return nil, "не удалось создать вагоны" end
     if ENTH.Spawner and ENTH.Spawner.postfunc then pcall(ENTH.Spawner.postfunc, trains, wagnum) end
 
+    -- put every car on the rails once more after all of them stand: the first
+    -- rerail ran before the car was moved to meet its neighbour's coupler, and
+    -- the far bogie of the middle cars stayed level on a gradient
+    timer.Simple(1, function()
+        for _, t in ipairs(trains) do if IsValid(t) then Metrostroi.RerailTrain(t) end end
+    end)
     -- couple directly once the rerailer has let go (~1-1.5 s), then release
-    timer.Simple(2, function()
+    timer.Simple(2.5, function()
         for _, p in ipairs(pairsToCouple) do
             local a, b = p[1], p[2]
             if IsValid(a) and IsValid(b) and not a.CoupledEnt and not b.CoupledEnt then pcall(a.Couple, a, b) end

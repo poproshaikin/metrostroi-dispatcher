@@ -424,7 +424,10 @@ concommand.Add("dispatcher_rescue", function(ply, _, args)
             tries = tries + 1
             if tries < 3 then timer.Simple(1, start) else Dispatcher.Chat(ply, "[ДЦХ] Неисправный поезд не встаёт ровно, попробуйте в другом месте.") end
         end
-        local info, err = SP.SpawnBrokenAhead(c2, { minAhead = 700, maxAhead = 3500, onFail = onFail })
+        -- far enough to brake on the codes: braking distance at this speed + 600 m, at least 900 m
+        local v = (st2.speed or 0) / 3.6
+        local minAhead = math.max(900, v * v / 1.6 + 600)
+        local info, err = SP.SpawnBrokenAhead(c2, { minAhead = minAhead, maxAhead = math.max(3500, minAhead + 1500), onFail = onFail })
         if not info then
             -- no straight stretch in the tunnel ahead (curves all the way): at the next platform
             local err2
@@ -434,6 +437,8 @@ concommand.Add("dispatcher_rescue", function(ply, _, args)
                 return
             end
         end
+        -- tell the driver at once (the scenario itself starts once the cars settled)
+        say(c2.id, Format("Внимание! Впереди, примерно в %.0f м, остановился поезд. Снизить скорость, следовать с осторожностью, к запрещающему сигналу быть готовым остановиться.", info.distance or minAhead))
         -- the cars settle for a few seconds before they count as a train
         timer.Simple(8, function()
             if not IsValid(ply) then return end
