@@ -8,6 +8,7 @@
 		".git*",
 		"*.psd",
 		"*.jpg",
-		"workshop/*"
+		"workshop/*",
+		"tools/*"
 	]
 }
