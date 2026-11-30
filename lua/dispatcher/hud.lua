@@ -236,3 +236,29 @@ timer.Create("Dispatcher_ClockCountdown", 0.5, 0, function()
         end
     end
 end)
+
+-- dispatcher_pui (chat: !пуи): what the platform's board shows and what the timetable wants
+concommand.Add("dispatcher_pui", function(ply)
+    if not IsValid(ply) then return end
+    local function say(t) Dispatcher.Chat(ply, "[ДЦХ] " .. t) end
+    local c = Line.GetPlayerConsist(ply)
+    local st = c and Line.GetState(c)
+    local pl = st and Line.PlatformUnder(st)
+    if not pl then say("Встань у платформы.") return end
+    local pe = pl.ent
+    say(Format("Платформа %s [%s]: сущность %s, ПУИ %s", pl.title, pl.key, IsValid(pe) and "есть" or "НЕТ",
+        IsValid(pe) and IsValid(pe.PUI) and "есть" or "НЕТ"))
+    if IsValid(pe) then
+        say(Format("  таймер платформы: %s (через %s с), посадка идёт: %s, на ПУИ: %s, вкл: %s",
+            tostring(pe.Timer and math.Round(pe.Timer, 1)), pe.Timer and math.Round(pe.Timer - CurTime()) or "—",
+            tostring(IsValid(pe.CurrentTrain)), IsValid(pe.PUI) and tostring(pe.PUI.BoardTime and math.Round(pe.PUI.BoardTime)) or "—",
+            IsValid(pe.PUI) and tostring(pe.PUI.Work) or "—"))
+    end
+    local a = S.GetAssignment(c)
+    local trip = a and a.trips[a.ti]
+    local s = trip and trip.stops[trip.cur or 1]
+    if not s then say("  наряда нет — ПУИ работает по-своему.") return end
+    say(Format("  по наряду: остановка %s, отпр %s (через %s с), отправились: %s, это эта платформа: %s",
+        s.platform.title, s.dep and Line.FormatTime(s.dep) or "—", s.dep and math.Round(s.dep - Line.Now()) or "—",
+        tostring(s.factDep ~= nil), tostring(s.platform == pl)))
+end)
