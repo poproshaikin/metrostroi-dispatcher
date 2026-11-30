@@ -390,6 +390,32 @@ function SP.SpawnTrain(fam, wagnum, path, xFront, dirPlus, owner, onFail)
         end
         SP.ActivateCab(trains[1])
     end)
+    -- a bogey the physics twisted while the car was put on the rails (it stays
+    -- still, so the fly-off watch below misses it): put that car on the rails
+    -- again; still twisted a moment later -> remove the train and try again
+    local function crooked(t)
+        for _, b in ipairs({ t.FrontBogey, t.RearBogey }) do
+            if IsValid(b) and b.SpawnPos and b.SpawnAng then
+                local want = t:LocalToWorldAngles(b.SpawnAng)
+                local off = b:GetPos():Distance(t:LocalToWorld(b.SpawnPos))
+                if off > 25 or b:GetUp():Dot(want:Up()) < 0.995 or math.abs(b:GetForward():Dot(want:Forward())) < 0.97 then return true end
+            end
+        end
+        return false
+    end
+    timer.Simple(3.5, function()
+        for _, t in ipairs(trains) do if IsValid(t) and crooked(t) then Metrostroi.RerailTrain(t) end end
+    end)
+    timer.Simple(6, function()
+        for _, t in ipairs(trains) do
+            if IsValid(t) and crooked(t) then
+                MsgC(Color(255, 120, 80), "[Dispatcher] Broken train spawn: a bogey stayed twisted, removed\n")
+                removeAll(trains)
+                if onFail then onFail() end
+                return
+            end
+        end
+    end)
     -- safety: if anything flies off in the first seconds, remove the whole train
     local watchName = "Dispatcher_SpawnWatch_" .. trains[1]:EntIndex()
     timer.Create(watchName, 0.5, 16, function()
