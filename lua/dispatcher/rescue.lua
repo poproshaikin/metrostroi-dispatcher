@@ -442,12 +442,16 @@ concommand.Add("dispatcher_rescue", function(ply, _, args)
         -- the cars settle for a few seconds before they count as a train
         timer.Simple(8, function()
             if not IsValid(ply) then return end
-            local c3 = Line.GetPlayerConsist(ply)
+            -- the train that asked for it, wherever its driver is now (he may have
+            -- walked or teleported away while the cars settled)
+            local c3 = Line.GetConsist(c2.id) or Line.GetPlayerConsist(ply)
             local st3 = c3 and Line.GetState(c3)
             local ok = {}
             for _, t in ipairs(info.trains) do if IsValid(t) then ok[#ok + 1] = t end end
             if #ok == 0 then return end   -- removed as crooked: onFail spawns again
-            if not st3 then Dispatcher.Chat(ply, "[ДЦХ] Сядьте на место машиниста и повторите !вывод.") return end
+            if not st3 or not st3.onTrack then
+                Dispatcher.Chat(ply, "[ДЦХ] Не нашёл ваш поезд на путях: неисправный стоит, начните заново из кабины — !вывод.") return
+            end
             begin(c3, st3, ok, info.distance)
         end)
     end
