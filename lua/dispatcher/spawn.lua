@@ -370,6 +370,24 @@ function SP.SpawnTrain(fam, wagnum, path, xFront, dirPlus, owner, onFail)
     end
     if #trains == 0 then return nil, "не удалось создать вагоны" end
     if ENTH.Spawner and ENTH.Spawner.postfunc then pcall(ENTH.Spawner.postfunc, trains, wagnum) end
+    -- One train, one look. Metrostroi derives a car's version (Moscow / Petersburg
+    -- body, ".5", saloon) and livery from its wagon number; every car got its own
+    -- random number, so the train came out mixed (and an Е-series train in as many
+    -- liveries as cars). The other cars take the head car's version and liveries;
+    -- their own numbers stay.
+    local head = trains[1]
+    if IsValid(head) then
+        local tex, ptex = head:GetNW2String("Texture", ""), head:GetNW2String("PassTexture", "")
+        for k = 2, #trains do
+            local t = trains[k]
+            if not IsValid(t) then continue end
+            if istable(head.WagonNumberConf) then t.WagonNumberConf = table.Copy(head.WagonNumberConf) end
+            if t.TrainSpawnerUpdate then pcall(t.TrainSpawnerUpdate, t) end
+            if tex ~= "" then t:SetNW2String("Texture", tex) end
+            if ptex ~= "" then t:SetNW2String("PassTexture", ptex) end
+            if t.UpdateTextures then pcall(t.UpdateTextures, t) end
+        end
+    end
 
     -- put every car on the rails once more after all of them stand: the first
     -- rerail ran before the car was moved to meet its neighbour's coupler, and
