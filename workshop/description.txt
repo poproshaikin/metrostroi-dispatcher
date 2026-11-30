@@ -63,4 +63,4 @@ Start: sit in the cab at a platform and type [b]!рейс[/b]. All commands: [b]
 
 Requires Metrostroi Subway Simulator.
 
-Слава Украине!
+Слава Україні!
