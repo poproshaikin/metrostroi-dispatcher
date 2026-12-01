@@ -310,6 +310,26 @@ local function placeCar(ent, path, xCenter, s, rot, flat)
     return dir * s   -- travel direction of the train
 end
 
+-- Rebuild the bogey-to-body hinge with the car already on the gradient.
+-- Metrostroi's constraint.Axis keeps the relative pitch of the moment it was
+-- made; however the car was created, a bogey can end up held level (or tilted
+-- the wrong way) on a slope. Put each bogey exactly where it belongs under its
+-- body (right after a rerail, the car still frozen), drop the old hinge and make a
+-- new one with the same parameters Metrostroi uses.
+local function rehingeBogeys(t)
+    if not IsValid(t) or t.NoPhysics then return end
+    for _, b in ipairs({ t.FrontBogey, t.RearBogey }) do
+        if IsValid(b) and b.SpawnPos and b.SpawnAng then
+            for _, c in ipairs(constraint.FindConstraints(b, "Axis") or {}) do
+                if (c.Ent1 == t or c.Ent2 == t) and IsValid(c.Constraint) then c.Constraint:Remove() end
+            end
+            b:SetPos(t:LocalToWorld(b.SpawnPos))
+            b:SetAngles(t:LocalToWorldAngles(b.SpawnAng))
+            constraint.Axis(b, t, 0, 0, Vector(0, 0, 0), Vector(0, 0, 0), 0, 0, 0, 1, Vector(0, 0, 1), false)
+        end
+    end
+end
+
 local function removeAll(trains)
     for _, t in ipairs(trains) do if IsValid(t) then t:Remove() end end
 end
@@ -393,7 +413,9 @@ function SP.SpawnTrain(fam, wagnum, path, xFront, dirPlus, owner, onFail)
     -- rerail ran before the car was moved to meet its neighbour's coupler, and
     -- the far bogie of the middle cars stayed level on a gradient
     timer.Simple(1, function()
-        for _, t in ipairs(trains) do if IsValid(t) then Metrostroi.RerailTrain(t) end end
+        for _, t in ipairs(trains) do
+            if IsValid(t) then Metrostroi.RerailTrain(t); rehingeBogeys(t) end
+        end
     end)
     -- couple directly once the rerailer has let go (~1-1.5 s), then release
     timer.Simple(2.5, function()
@@ -416,13 +438,15 @@ function SP.SpawnTrain(fam, wagnum, path, xFront, dirPlus, owner, onFail)
             if IsValid(b) and b.SpawnPos and b.SpawnAng then
                 local want = t:LocalToWorldAngles(b.SpawnAng)
                 local off = b:GetPos():Distance(t:LocalToWorld(b.SpawnPos))
-                if off > 25 or b:GetUp():Dot(want:Up()) < 0.995 or math.abs(b:GetForward():Dot(want:Forward())) < 0.97 then return true end
+                if off > 25 or b:GetUp():Dot(want:Up()) < 0.9995or math.abs(b:GetForward():Dot(want:Forward())) < 0.97 then return true end
             end
         end
         return false
     end
     timer.Simple(3.5, function()
-        for _, t in ipairs(trains) do if IsValid(t) and crooked(t) then Metrostroi.RerailTrain(t) end end
+        for _, t in ipairs(trains) do
+            if IsValid(t) and crooked(t) then Metrostroi.RerailTrain(t); rehingeBogeys(t) end
+        end
     end)
     timer.Simple(6, function()
         for _, t in ipairs(trains) do
