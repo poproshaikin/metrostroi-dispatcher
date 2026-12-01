@@ -206,7 +206,7 @@ end
 
 -- The head car's cab as a driver left it when the train stopped on the line:
 -- reverser handle in and forward, driver's brake valve connected (разобщительный
--- кран open), ARS / ALS on. The names are the 81-717 family's (other series that
+-- кран open) and in its last position, ARS / ALS on. The names are the 81-717 family's (other series that
 -- lack one of them simply skip it).
 function SP.ActivateCab(ent)
     if not IsValid(ent) then return end
@@ -218,6 +218,9 @@ function SP.ActivateCab(ent)
     set(ent.DriverValveDisconnect, "Set", 1)
     set(ent.DriverValveBLDisconnect, "Set", 1)
     set(ent.DriverValveTLDisconnect, "Set", 1)
+    -- driver's brake valve in its last position (Metrostroi clamps to the
+    -- valve's own last one: 5 for the 334, 7 for the 013, 6 on the 720/722)
+    set(ent.Pneumatic, "BrakeSet", 99)
     set(ent.ALS, "Set", 1)
     set(ent.ARS, "Set", 1)
     set(ent.PB, "Set", 1)   -- vigilance pedal held: no ARS beeping / braking with nobody in the cab
