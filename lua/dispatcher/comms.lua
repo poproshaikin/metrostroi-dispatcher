@@ -14,6 +14,15 @@ local function recipients(cid)
     local c = Line.GetConsist(cid)
     local st = c and Line.GetState(c)
     if st and IsValid(st.driver) then return { st.driver } end
+    if st and st.bot then
+        -- a bot drives: only the players riding in this train hear it
+        local list = {}
+        for _, ply in ipairs(player.GetHumans()) do
+            local pc = Line.GetPlayerConsist(ply)
+            if pc and pc.id == cid then list[#list + 1] = ply end
+        end
+        return list
+    end
     return player.GetHumans()
 end
 
@@ -198,6 +207,8 @@ local CHAT = {
     ["!граф"] = "dispatcher_graph", ["!graph"] = "dispatcher_graph",
     ["!маршрут"] = "dispatcher_route", ["!route"] = "dispatcher_route", ["!цепочка"] = "dispatcher_chain", ["!chain"] = "dispatcher_chain", ["!планоборота"] = "dispatcher_turnplan", ["!пуи"] = "dispatcher_pui",
     ["!арс"] = "dispatcher_ars",
+    ["!бот"] = "dispatcher_bot", ["!bot"] = "dispatcher_bot", ["!машинист"] = "dispatcher_bot",
+    ["!бот_стоп"] = "dispatcher_bot_stop", ["!bot_stop"] = "dispatcher_bot_stop", ["!боты"] = "dispatcher_bots", ["!bots"] = "dispatcher_bots",
     ["!вывод"] = "dispatcher_rescue", ["!rescue"] = "dispatcher_rescue",
     ["!поезда"] = "dispatcher_trains",
     ["!съезды"] = "dispatcher_crossovers", ["!сьезды"] = "dispatcher_crossovers",
@@ -225,7 +236,7 @@ local SILENT = { dispatcher_trip = true, dispatcher_trip_cancel = true, dispatch
     dispatcher_siding_add = true, dispatcher_sidings = true, dispatcher_siding_del = true,
     dispatcher_platform_turn = true,
     dispatcher_stopmark = true, dispatcher_stopmark_reset = true,
-    dispatcher_ready = true, dispatcher_toggle = true, dispatcher_clock = true, dispatcher_spawn_broken = true, dispatcher_remove_broken = true, dispatcher_repair_broken = true, dispatcher_trains = true, dispatcher_graph = true, dispatcher_route = true, dispatcher_chain = true, dispatcher_turnplan = true, dispatcher_pui = true, dispatcher_invite = true, dispatcher_ars = true, dispatcher_rescue = true, dispatcher_crossovers = true, dispatcher_order_skip = true, dispatcher_order_hold = true, dispatcher_order_restrict = true,
+    dispatcher_ready = true, dispatcher_toggle = true, dispatcher_clock = true, dispatcher_spawn_broken = true, dispatcher_remove_broken = true, dispatcher_repair_broken = true, dispatcher_trains = true, dispatcher_graph = true, dispatcher_route = true, dispatcher_chain = true, dispatcher_turnplan = true, dispatcher_pui = true, dispatcher_bot = true, dispatcher_bot_stop = true, dispatcher_bots = true, dispatcher_invite = true, dispatcher_ars = true, dispatcher_rescue = true, dispatcher_crossovers = true, dispatcher_order_skip = true, dispatcher_order_hold = true, dispatcher_order_restrict = true,
     dispatcher_order_random = true,
     dispatcher_depot_mark = true, dispatcher_depot_list = true, dispatcher_depot_del = true,
     dispatcher_depot_exit = true, dispatcher_depot_entry = true, dispatcher_export = true }

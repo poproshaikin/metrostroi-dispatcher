@@ -295,7 +295,7 @@ hook.Add("Think", "Dispatcher_Invite", function()
     -- braking is normal; only a train that stood still under it and then moves is.
     for _, c in ipairs(Line.GetConsists()) do
         local st = Line.GetState(c)
-        if not st or not IsValid(st.driver) or not st.onTrack then continue end
+        if not st or not st.driven or not st.onTrack then continue end
         local mem = Line.GetMemory(c)
         local ars = I.ArsStop(st)
         local onMission = Dispatcher.Rescue and Dispatcher.Rescue.CoversOCh and Dispatcher.Rescue.CoversOCh(c.id)

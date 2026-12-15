@@ -627,6 +627,10 @@ local function findHead(consist)
         local drv = w.GetDriver and w:GetDriver()
         if IsValid(drv) then return w, drv end
     end
+    -- a bot driver (Dispatcher.Driver) drives from its wagon's cab
+    for _, w in ipairs(consist.wagons) do
+        if w.DispatcherBot then return w end
+    end
     for _, w in ipairs(consist.wagons) do
         if IsValid(w.DriverSeat) and (not IsValid(w.FrontTrain) or not IsValid(w.RearTrain)) then return w end
     end
@@ -709,6 +713,9 @@ function computeState(consist)
         speed   = math.abs(head.Speed or 0),
         doors   = { left = head.LeftDoorsOpen == true, right = head.RightDoorsOpen == true },
     }
+    -- a bot drives it (Dispatcher.Driver); driven = a player or a bot is at the controls
+    st.bot = head.DispatcherBot and Dispatcher.Driver and Dispatcher.Driver.Bots[head] or nil
+    st.driven = IsValid(driver) or st.bot ~= nil
     st.stopped = st.speed < STOP_SPEED
 
     local mem = Line.GetMemory(consist)
@@ -812,7 +819,7 @@ hook.Add("Think", "Dispatcher_LineEvents", function()
 
     for _, c in ipairs(Line.GetConsists()) do
         local st = Line.GetState(c)
-        if not st or not IsValid(st.driver) then continue end
+        if not st or not st.driven then continue end
         local mem = Line.GetMemory(c)
 
         -- Arrival: the time is when the train first came to a stop at the platform;

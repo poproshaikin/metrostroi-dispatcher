@@ -736,7 +736,7 @@ hook.Add("Think", "Dispatcher_AutoRoutes", function()
     if not cvAuto:GetBool() or not G.Get() then return end
     for _, c in ipairs(Line.GetConsists()) do
         local st = Line.GetState(c)
-        if not st or not IsValid(st.driver) then continue end
+        if not st or not st.driven then continue end
         -- a new next stop (timetable taken, stop reached, turnback order): what was
         -- decided at the signals ahead no longer holds, decide again
         local _, pl = plannedPath(c)

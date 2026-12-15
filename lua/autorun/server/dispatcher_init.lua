@@ -93,6 +93,7 @@ local function load()
         include("dispatcher/persist.lua")
         include("dispatcher/spawn.lua")
         include("dispatcher/hud.lua")
+        include("dispatcher/driver.lua")
         include("dispatcher/debug.lua")
     end)
     hook.Add, timer.Create, concommand.Add = hookAdd, timerCreate, ccAdd
@@ -119,6 +120,9 @@ local function wentOff()
         Dispatcher.Routes.Reserved, Dispatcher.Routes.Done, Dispatcher.Routes.Chains = {}, {}, {}
     end
     if Dispatcher.Invite then Dispatcher.Invite.Active, Dispatcher.Invite.Permits = {}, {} end
+    if Dispatcher.Driver then
+        for head in pairs(Dispatcher.Driver.Bots) do Dispatcher.Driver.Stop(head, true) end   -- left braked
+    end
 end
 
 cvars.AddChangeCallback("dispatcher_enabled", function(_, _, new)
