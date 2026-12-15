@@ -341,17 +341,20 @@ local function arsGuard(bot, st)
             inp(head, "ARS", "Set", 0)
             e.step, e.t = "arsoff", now
             DR.Log(bot, "recovery: EPK valve closed, ARS off")
+            say(bot.cid, "Машинист: закрыл разобщительный кран ЭПК, выключил АРС на 5 с.")
         elseif e.step == "arsoff" and now - e.t > 5 then
             inp(head, "ARS", "Set", 1)
             inp(head, "KVT", "Set", 1); bot.kvtOn = true
             e.step, e.t = "arson", now
             DR.Log(bot, "recovery: ARS on, КВТ")
+            say(bot.cid, "Машинист: включил АРС, нажал КВТ, заряжаю магистраль.")
         elseif e.step == "arson" and now - e.t > 1.5 then
             inp(head, "KVT", "Set", 0); bot.kvtOn = false
             if tm and tm >= 4.6 then
                 inp(head, "EPK", "Set", 1)
                 e.step, e.t = "check", now
                 DR.Log(bot, "recovery: brake line " .. Format("%.1f", tm) .. ", EPK valve open")
+                say(bot.cid, Format("Машинист: магистраль %.1f, открыл кран ЭПК.", tm))
             end
         elseif e.step == "check" and now - e.t > 4 then
             if tm and tm >= 4.6 then
