@@ -587,7 +587,8 @@ local function run(bot, st, p)
     local vmax = (lim or NO_ARS_CAP) - ARS_MARGIN
     if p.limit then vmax = math.min(vmax, p.limit - 3) end
     -- into a dead end / over its switches: slowly (it took them at 40 in game)
-    if p.platform and (p.platform.siding or p.platform.depot) and dMark and dMark < 500 then
+    -- (the whole way from the platform: the mark distance is not known at once)
+    if p.platform and (p.platform.siding or p.platform.depot) and (not dMark or dMark < 500) then
         vmax = math.min(vmax, TURNOUT_SPEED)
     end
 
