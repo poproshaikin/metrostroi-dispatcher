@@ -35,6 +35,7 @@ local NO_ARS_CAP  = 40     -- km/h when the cab receives no ARS at all
 local STOP_OK     = 2.5    -- m: close enough to the mark to open the doors
 local DWELL       = 25     -- s at a platform without a timetable
 local CLOSE_AHEAD = 7      -- s before the departure the doors start closing
+local BRAKE_LAG   = 2.5    -- s for the brake to come in after the handle moves
 local KV_MIN_HOLD = 0.8    -- s between controller moves (except a sharp brake)
 
 local function say(cid, text) Dispatcher.Comms.Say(cid, text) end
@@ -195,16 +196,39 @@ end
 -- the platform; left_side is relative to the wagon's +x. Turned round when the
 -- cab is at the wagon's -x end. Second value: the platform entity's offset to
 -- the cab's right (units, < 0 = left), a cross-check for the log.
+-- The platform entity for the track the train stands on: its start / end markers
+-- lie on that track. A station has one per track (Перловская: the dispatcher's
+-- record pointed at the other track's, the doors opened on the wrong side).
+local function platformEntAt(head, fallback)
+    local p, best, bestD = head:GetPos(), nil, 150   -- units off the marker line
+    for _, e in ipairs(ents.FindByClass("gmod_track_platform")) do
+        local a, b = e.PlatformStart, e.PlatformEnd
+        if isvector(a) and isvector(b) then
+            local ab = b - a
+            local L2 = ab:LengthSqr()
+            if L2 > 0 then
+                local t = (p - a):Dot(ab) / L2
+                if t > -0.2 and t < 1.2 then
+                    local q = a + ab * math.Clamp(t, 0, 1)
+                    local dd = Vector(p.x - q.x, p.y - q.y, 0):Length()
+                    if dd < bestD and math.abs(p.z - q.z) < 200 then best, bestD = e, dd end
+                end
+            end
+        end
+    end
+    return best or fallback, best and bestD
+end
+
 local function platformOnCabLeft(head, pl)
-    local ent = pl and pl.ent
+    local ent, dd = platformEntAt(head, pl and pl.ent)
     if not IsValid(ent) or not isvector(ent.PlatformStart) or not isvector(ent.PlatformDir) then return end
     local ps, pd = ent.PlatformStart, ent.PlatformDir
     local maxb = head:LocalToWorld(Vector(head:OBBMaxs().x, 0, 0))
     local minb = head:LocalToWorld(Vector(head:OBBMins().x, 0, 0))
     local wagonLeft = (maxb - ps):Dot(pd) > (minb - ps):Dot(pd)
     if ent.InvertSides then wagonLeft = not wagonLeft end
-    local side = (ent:GetPos() - head:GetPos()):Dot(head:GetRight()) * cabSign(head)
-    return wagonLeft == (cabSign(head) > 0), side
+    return wagonLeft == (cabSign(head) > 0), Format("%s #%d%s", tostring(ent.PlatformIndex), ent:EntIndex(),
+        dd and Format(", %.0f u off its markers", dd) or ", the dispatcher's record")
 end
 
 --------------------------------------------------------------------------------
@@ -367,8 +391,8 @@ local function doors(bot, st, p)
         local left = platformOnCabLeft(head, p.platform)
         if left == nil then bot.doorsState = "skip" return true end
         inp(head, "VUD1", "Set", 0)
-        local _, side = platformOnCabLeft(head, p.platform)
-        DR.Log(bot, Format("doors: open %s at %s (Metrostroi rule)", left and "LEFT (KDL)" or "RIGHT (KDP)", tostring(p.platform.title)))
+        local _, which = platformOnCabLeft(head, p.platform)
+        DR.Log(bot, Format("doors: open %s at %s (platform %s)", left and "LEFT (KDL)" or "RIGHT (KDP)", tostring(p.platform.title), tostring(which)))
         -- the button handler checks VUD1 on this side: give the switch time to come back
         timer.Simple(0.6, function() if IsValid(head) then press(head, left and "KDL" or "KDP", 0.6) end end)
         bot.doorsState, bot.doorsT = "opening", CurTime()
@@ -440,11 +464,14 @@ local function run(bot, st, p)
         end
     end
     bot.sigStop = sd ~= nil
+    -- The brake does not act at once (the circuit assembles, the cylinders fill):
+    -- plan as if the mark were BRAKE_LAG seconds of running closer
     local vt, areq = vmax, 0
     if d then
-        vt = math.min(vt, math.sqrt(2 * DECEL * math.max(d - 0.3, 0)) * 3.6)
         local ms = v / 3.6
-        areq = ms * ms / (2 * math.max(d, 0.5))
+        local de = d - ms * BRAKE_LAG
+        vt = math.min(vt, math.sqrt(2 * DECEL * math.max(de - 0.3, 0)) * 3.6)
+        areq = ms * ms / (2 * math.max(de, 0.5))
     end
 
     if d and d < 0.4 then
@@ -624,4 +651,16 @@ concommand.Add("dispatcher_bots", function(ply)
             st and st.stop and st.stop.title or "?", st and st.distToStop and Format("%.1f м", st.distToStop) or "?"))
     end
     if n == 0 then Dispatcher.Chat(ply, "[ДЦХ] Ботов нет.") end
+end)
+
+-- On (re)load: where each bot thinks the platform is (log only)
+timer.Simple(2, function()
+    for head, bot in pairs(DR.Bots) do
+        if IsValid(head) and bot.st and bot.st.stop then
+            local left, which = platformOnCabLeft(head, bot.st.stop)
+            DR.Log(bot, Format("platform side check at %s: %s (platform %s; dispatcher's entity #%s)", tostring(bot.st.stop.title),
+                left == nil and "?" or left and "LEFT" or "RIGHT", tostring(which),
+                IsValid(bot.st.stop.ent) and bot.st.stop.ent:EntIndex() or "-"))
+        end
+    end
 end)
