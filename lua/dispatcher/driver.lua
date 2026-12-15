@@ -783,6 +783,7 @@ end
 local cvWalk = CreateConVar("dispatcher_bot_cabchange", "20", FCVAR_ARCHIVE, "Driver bot: seconds to walk to the other cab")
 
 -- The wagon at the other end of the consist, if it has a cab the bot can drive
+local tailOff
 local function otherCab(c, head)
     local first, last = c.wagons[1], c.wagons[#c.wagons]
     local other = (first == head) and last or (last == head) and first or nil
@@ -802,6 +803,15 @@ local function shutCab(head)
         { 0.3, 0.5, function() inp(head, "DriverValveBLDisconnect", "Set", 0) end },
         { 0.3, 0.5, function() inp(head, "DriverValveTLDisconnect", "Set", 0) end },
         { 0.6, 1.0, function() if head.OnButtonPress then pcall(head.OnButtonPress, head, "KVWrenchNone") end end },
+    })
+end
+
+-- A cab nobody drives from: its saloon lights, БПСН and МК switches off
+function tailOff(cab)
+    seq(cab, {
+        { 0.1, 0.3, function() inp(cab, "L_1", "Set", 0) end },
+        { 0.1, 0.3, function() inp(cab, "BPSNon", "Set", 0) end },
+        { 0.1, 0.3, function() inp(cab, "VMK", "Set", 0) end },
     })
 end
 
@@ -874,6 +884,18 @@ function DR.Start(head)
     DR.Bots[head] = bot
     head.DispatcherBot = true
     bot.startAt = CurTime() + prepare(head) + rnd(0.5, 1.2)   -- drives once the cab is ready
+    -- The tail cab as left by the spawner ("запущен полностью") has the saloon
+    -- lights, БПСН and МК on too: they feed the same train wires (27, 69, 22),
+    -- so switching them off from the head did nothing. Shut them there.
+    for _, cc in ipairs(Line.GetConsists()) do
+        for _, w in ipairs(cc.wagons) do
+            if w == head then
+                local tail = otherCab(cc, head)
+                if tail then tailOff(tail) end
+                break
+            end
+        end
+    end
     return true
 end
 
