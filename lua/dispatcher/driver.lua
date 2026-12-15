@@ -38,6 +38,7 @@ local DWELL_TURN  = 50     -- s at the last platform before a turnback dead end
 local LIGHTS_OFF_AFTER = 12 -- s after the doors opened there: saloon lights off
 local CREEP_MIN = 5          -- m short of the mark at a stand: draw up only from this far
 local MIN_OPEN = 12          -- s the doors stay open at least, even when running late
+local MIN_OPEN_TURN = 35     -- ...and before a dead end (everybody gets off; the saloon lights go off at 12 s)
 local CLOSE_AHEAD = 3      -- s before the departure the doors start closing (they take ~3 s)
 local BRAKE_LAG   = 2.5    -- s for the brake to come in after the handle moves
 local TURNOUT_SPEED = 20   -- km/h into / out of a dead end and over diverging switches
@@ -648,7 +649,7 @@ local function doors(bot, st, p)
         end
     end
     if (bot.doorsState == "open" or bot.doorsState == "opening") and now >= closeAt
-        and CurTime() - bot.doorsT >= MIN_OPEN then
+        and CurTime() - bot.doorsT >= (p.turnAhead and MIN_OPEN_TURN or MIN_OPEN) then
         inp(head, "VUD1", "Set", 1)
         bot.doorsState, bot.doorsT = "closing", CurTime()
     end
