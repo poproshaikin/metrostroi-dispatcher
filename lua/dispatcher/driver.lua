@@ -286,7 +286,13 @@ local function plan(bot, c, st)
     end
     -- no timetable: every platform ahead; in a turnback dead end / the depot
     -- the run is over (it needs a cab change): hand over
+    if bot.startedAt == nil then bot.startedAt, bot.startArrived = Line.Now(), mem.arrived or false end
     if mem.arrived and (mem.arrived.siding or mem.arrived.depot) then
+        -- taken over while standing there (the cab already changed): drive out
+        -- once the exit signal opens; arrived there under the bot: hand over
+        if bot.startArrived == mem.arrived then
+            return { dwell = true, platform = mem.arrived, dep = bot.startedAt + 5, free = true }
+        end
         return { dwell = true, platform = mem.arrived }
     end
     if mem.arrived then
@@ -656,6 +662,7 @@ function DR.Start(head)
     bot.head, bot.kv, bot.kvT, bot.kvSent = head, nil, 0, 0
     bot.braking, bot.leaving, bot.doorsFor, bot.doorsState = nil, nil, nil, nil
     bot.emerg, bot.kvtOn, bot.lkvd = nil, false, false
+    bot.startedAt, bot.startArrived = nil, nil
     bot.startAt = CurTime() + 1.5   -- prepare() needs the controller in 0 to set the reverser
     DR.Bots[head] = bot
     head.DispatcherBot = true
