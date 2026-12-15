@@ -158,6 +158,9 @@ end
 -- 013 (Crane 2): positions 3/4/5 hold the line at 4.3/4.0/3.7 by themselves.
 -- 334 (Crane 1): 4 vents continuously, 3 laps — so it goes 4 until the line is
 -- down to the target, then 3 (in the first version 4 was left on: line to 1.8).
+-- below this the electric brake hardly acts (in game: 13 -> 10.6 km/h over
+-- 45 m on T1–T3, 4 m past the mark): the pneumatic brake takes over
+local PN_SPEED = 15
 local PN_TARGET = { 4.5, 4.1, 3.7 }
 function pneu(bot, level)
     local head, pn = bot.head, bot.head.Pneumatic
@@ -619,7 +622,7 @@ local function run(bot, st, p)
     end
 
     if d and d < 0.4 then
-        if v <= 10 then setKV(bot, 0, true); pneu(bot, 3) else setKV(bot, -3, true) end   -- at the mark (or past it): stop here
+        if v <= PN_SPEED then setKV(bot, 0, true); pneu(bot, 3) else setKV(bot, -3, true) end   -- at the mark (or past it): stop here
         bot.braking = nil
         return
     end
@@ -638,7 +641,7 @@ local function run(bot, st, p)
         if v < 5 and d < STOP_OK + 1 then level = -3 end
         -- at low speed the electric brake fades: handle in 0 (circuit taken
         -- apart), the pneumatic brake does the rest
-        if v <= 10 and level < 0 then
+        if v <= PN_SPEED and level < 0 then
             setKV(bot, 0, true)
             pneu(bot, -level)
             return
