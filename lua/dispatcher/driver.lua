@@ -312,15 +312,12 @@ local function arsGuard(bot, st)
         local rd = DR.RedSignalAhead and DR.RedSignalAhead(st, 300)
         local mustStop = lim == 0 or rd ~= nil
         setKV(bot, mustStop and -3 or 0, true)
-        if mustStop and (bot.valveSent or 0) < CurTime() - 2 then
-            inp(head, "Pneumatic", "BrakeSet", pn and pn.ValveType == 1 and 4 or 5); bot.valveSent = CurTime(); bot.valveBraked = true
-        end
+
         if CurTime() - bot.overT > 0.6 and not bot.kvtOn then inp(head, "KVT", "Set", 1); bot.kvtOn = true end
         return true
     elseif bot.overT then
         bot.overT = nil
         if bot.kvtOn then inp(head, "KVT", "Set", 0); bot.kvtOn = false end
-        if bot.valveBraked then inp(head, "Pneumatic", "BrakeSet", 2); bot.valveSent = CurTime(); bot.valveBraked = nil end
         setKV(bot, 0, true)
         DR.Log(bot, "ARS overspeed cleared")
     end
@@ -422,6 +419,7 @@ end
 -- The nearest light signal ahead (not ARS-only) when it shows red (also КЖ):
 -- distance to it and its name. An invitation signal (white) lets the train by.
 local function redSignalAhead(st, maxDist)
+    local R = Dispatcher.Routes   -- (was an unset global: closed signals were never seen)
     if not (R and R.SignalsAhead) then return nil end
     for _, it in ipairs(R.SignalsAhead(st, maxDist, true)) do
         local e = it.S.ent
