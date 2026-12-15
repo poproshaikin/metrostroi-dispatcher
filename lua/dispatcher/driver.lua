@@ -617,6 +617,39 @@ end
 DR.RedSignalAhead = redSignalAhead
 
 local SIGNAL_GAP = 6   -- m short of a closed signal
+local INVITE_SPEED = 20   -- km/h past an invitation (white) signal, until the next signal
+
+-- A switch thrown to its diverging track ahead (within `ahead` m) or under the
+-- train (within `behind` m back): the train takes the turnout. It went over
+-- one at 28 km/h out of a platform and derailed.
+local function turnoutNear(st, ahead, behind)
+    local G = Dispatcher.Graph
+    if not (G and G.SwitchPoints) or not st.onTrack then return end
+    local s = st.dirPlus and 1 or -1
+    for _, sw in ipairs(ents.FindByClass("gmod_track_switch")) do
+        if sw.AlternateTrack then
+            for _, pt in ipairs(G.SwitchPoints(sw)) do
+                if pt.path == st.path then
+                    local d = (pt.x - st.x) * s
+                    if d < ahead and d > -behind then return d end
+                end
+            end
+        end
+    end
+end
+
+-- The nearest light signal ahead shows the invitation (white): its distance
+local function inviteAhead(st, maxDist)
+    local R = Dispatcher.Routes
+    if not (R and R.SignalsAhead) then return nil end
+    for _, it in ipairs(R.SignalsAhead(st, maxDist, true)) do
+        local e = it.S.ent
+        if it.dist > -2 and IsValid(e) and not e.ARSOnly then
+            if e.InvationSignal then return it.dist end
+            return nil
+        end
+    end
+end
 
 local function run(bot, st, p)
     local v = st.speed
@@ -650,6 +683,18 @@ local function run(bot, st, p)
     bot.waitSaid = nil
     local vmax = (lim or NO_ARS_CAP) - ARS_MARGIN
     if p.limit then vmax = math.min(vmax, p.limit - 3) end
+    -- over a turnout set to the diverging track: slowly, from 60 m before it
+    -- until the whole train is over (train length + a margin)
+    if turnoutNear(st, 60, (bot.trainLen or 120) + 10) then vmax = math.min(vmax, TURNOUT_SPEED - 3) end
+    -- an invitation signal: at most 20 km/h from it on (it went past one at 28),
+    -- for the train's length + 200 m past it
+    local inv = inviteAhead(st, 300)
+    if inv then bot.inviteLeft = math.max(inv, 0) + (bot.trainLen or 120) + 200 end
+    if bot.inviteLeft then
+        bot.inviteLeft = bot.inviteLeft - v / 3.6 * TICK
+        if bot.inviteLeft <= 0 then bot.inviteLeft = nil end
+    end
+    if inv or bot.inviteLeft then vmax = math.min(vmax, INVITE_SPEED - 3) end
     -- into a dead end / over its switches: slowly (it took them at 40 in game)
     if bot.exitRun then
         bot.exitRun = bot.exitRun + v / 3.6 * TICK
@@ -739,6 +784,7 @@ local function tick(bot)
     end
     if not c then return end
     bot.cid = c.id
+    bot.trainLen = S.TrainLength(c)
     local st = Line.GetState(c)
     if CurTime() < (bot.startAt or 0) then return end   -- the cab is being prepared
     if not st or not st.onTrack then hold(bot) return end
