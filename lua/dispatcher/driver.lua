@@ -3,7 +3,7 @@
 --
 -- Stage 1: the 81-717 family (controller KV-70, doors VUD1 / KDL / KDP).
 -- The bot drives cab-forward from stop to stop:
---   * under ARS: keeps a few km/h under the code (80/70/60/40), stops under "0" / ОЧ
+--   * under ARS: keeps a few km/h under the code (80/70/60/40), stops under "0", ≤20 under ОЧ
 --   * stops at the stop mark of the next planned platform (timetable) or of every
 --     platform (no timetable), on a braking curve corrected all the way in
 --   * opens the doors on the platform side, closes them, leaves on time
@@ -29,7 +29,7 @@ Dispatcher.Driver = DR
 DR.Bots = DR.Bots or {}   -- [head wagon] = bot (the wagon keeps it across consist id changes)
 
 local TICK        = 0.2
-local DECEL       = 0.75   -- m/s², the braking curve planned to the stop mark
+local DECEL       = 0.55   -- m/s², the braking curve planned to the stop mark
 local ARS_MARGIN  = 4      -- km/h under the ARS code
 local NO_ARS_CAP  = 40     -- km/h when the cab receives no ARS at all
 local STOP_OK     = 2.5    -- m: close enough to the mark to open the doors
@@ -38,6 +38,45 @@ local CLOSE_AHEAD = 7      -- s before the departure the doors start closing
 local KV_MIN_HOLD = 0.8    -- s between controller moves (except a sharp brake)
 
 local function say(cid, text) Dispatcher.Comms.Say(cid, text) end
+
+-- Log to the server console (console.log): events, and with dispatcher_bot_log 1
+-- a state line per bot every second
+local cvPB = CreateConVar("dispatcher_bot_pb", "1", FCVAR_ARCHIVE, "Driver bot: hold the vigilance pedal (1) or not (0)")
+local cvLog = CreateConVar("dispatcher_bot_log", "1", FCVAR_ARCHIVE, "Driver bot: state line every second in the server console")
+function DR.Log(bot, text)
+    MsgN(Format("[Bot %s] %s", IsValid(bot.head) and bot.head:EntIndex() or "?", text))
+end
+
+local function stateLine(bot)
+    local h, st, p = bot.head, bot.st, bot.p
+    if not IsValid(h) or not st then return end
+    local coil, panel, pn, kv = h.ALSCoil, h.Panel or {}, h.Pneumatic or {}, h.KV or {}
+    local codes = {}
+    if coil then
+        for _, k in ipairs({ "F1", "F2", "F3", "F4", "F5", "F6" }) do if coil[k] == 1 then codes[#codes + 1] = k end end
+        if coil.NoFreq == 1 then codes[#codes + 1] = "NF" end
+    end
+    for _, k in ipairs({ "AR80", "AR70", "AR60", "AR40", "AR0", "AR04" }) do
+        if (panel[k] or 0) > 0.5 then codes[#codes + 1] = k end
+    end
+    local rel = {}
+    for _, k in ipairs({ "BSM_SIR1", "BSM_SIR2", "BSM_SIR3", "BSM_SIR4", "BSM_SIR5", "BSM_BR1", "BSM_BR2", "BSM_RNT",
+                         "BSM_SR1", "BSM_RVV", "BSM_KSR1", "BUM_RUVD", "BSM_KRO", "BSM_KRH", "PB", "KVT", "BIS_R1", "BIS_R2", "BIS_R3", "BIS_R4", "BIS_R5", "BIS_R6", "BIS_R7", "BIS_R8", "BIS_R10" }) do
+        local r = h[k]
+        if istable(r) and (r.Value or 0) > 0.5 then rel[#rel + 1] = k:gsub("^BSM_", ""):gsub("^BUM_", "") end
+    end
+    codes[#codes + 1] = "|" .. table.concat(rel, ",")
+    local lim = DR.ArsLimit(h)
+    return Format("v=%.1f lim=%s codes=%s kv=%s(real %s) rev=%s LKVD=%d KT=%d KVT=%s EPK=%s TM=%.1f TC=%.1f doors=%s%s %s stop=%s d=%s brk=%s dep=%s doorsSt=%s leaving=%s emerg=%s",
+        st.speed, tostring(lim), table.concat(codes, ","), tostring(bot.kv), tostring(kv.ControllerPosition), tostring(kv.ReverserPosition),
+        panel.LKVD or -1, panel.KT or -1, tostring(bot.kvtOn), tostring(h.ALS_ARS and h.ALS_ARS.EPK),
+        pn.BrakeLinePressure or -1, pn.BrakeCylinderPressure or -1,
+        st.doors.left and "L" or "-", st.doors.right and "R" or "-",
+        p and (p.dwell and "DWELL" or "RUN") or "?", st.stop and st.stop.title or "-",
+        st.distToStop and Format("%.1f", st.distToStop) or "-", tostring(bot.braking),
+        p and p.dep and Format("%+.0fs", p.dep - Line.Now()) or "-", tostring(bot.doorsState), tostring(bot.leaving ~= nil),
+        bot.emerg and tostring(bot.emerg.step) or "-")
+end
 
 --------------------------------------------------------------------------------
 -- Cab inputs (81-717)
@@ -77,12 +116,19 @@ local function prepare(head)
         inp(head, "PB", "Set", 1)
         inp(head, "VUD1", "Set", 1)
     end)
+    -- ARS just switched on rings and arms the EPK: acknowledge with КВТ, as a
+    -- driver does, or the EPK trips a few seconds later
+    timer.Simple(0.8, function() if IsValid(head) then inp(head, "KVT", "Set", 1) end end)
+    timer.Simple(2.3, function() if IsValid(head) then inp(head, "KVT", "Set", 0) end end)
 end
 
 -- Controller position: -3 T2, -2 T1A, -1 T1, 0, 1 X1, 2 X2, 3 X3.
 -- Re-sent every 2 s (an input can be dropped while the key / reverser settle).
 local function setKV(bot, pos, urgent)
     local now = CurTime()
+    -- ЛКВД lit: ARS has cut the traction; it comes back only after the controller
+    -- has been in 0 (relay КРО) with the speed under the code. No traction till then.
+    if pos > 0 and bot.lkvd then pos = 0; urgent = true end
     if bot.kv == pos then
         if now - (bot.kvSent or 0) > 2 then inp(bot.head, "KV", "ControllerSet", pos); bot.kvSent = now end
         return
@@ -101,10 +147,25 @@ local CODES = { { "F1", 80 }, { "F2", 70 }, { "F3", 60 }, { "F4", 40 } }
 
 -- ARS code in the cab: km/h, and "0" / "ОЧ" for a stop indication; nil when the
 -- cab receives no ARS (switched off, not equipped)
+-- The ARS unit does not take a higher code from the rails at once (its signal
+-- relays hold the code it has accepted): what counts is what the speedometer
+-- lamps show (Panel.AR80 … AR0, as the driver sees it). The coil's frequencies
+-- only when the panel has no such lamps.
+local LAMPS = { { "AR80", 80 }, { "AR70", 70 }, { "AR60", 60 }, { "AR40", 40 } }
 function DR.ArsLimit(head)
     local coil = IsValid(head) and head.ALSCoil
     if not coil or (coil.Enabled or 0) <= 0 then return nil end
-    if coil.NoFreq == 1 then return 0, "ОЧ" end
+    local panel = head.Panel
+    if panel and panel.AR80 ~= nil then
+        for _, l in ipairs(LAMPS) do
+            if (panel[l[1]] or 0) > 0.5 then return l[2] end
+        end
+        if (panel.AR0 or 0) > 0.5 then return 0, "0" end
+        -- ОЧ (no code): up to 20 with the vigilance pedal held
+        if (panel.AR04 or 0) > 0.5 or coil.NoFreq == 1 then return 20, "ОЧ" end
+        -- no lamp lit (between codes): the lowest the coil receives, else stop
+    end
+    if coil.NoFreq == 1 then return 20, "ОЧ" end
     local lim
     for _, c in ipairs(CODES) do
         if coil[c[1]] == 1 then lim = math.min(lim or 999, c[2]) end
@@ -128,7 +189,10 @@ local function platformOnCabLeft(head, pl)
     local minb = head:LocalToWorld(Vector(head:OBBMins().x, 0, 0))
     local wagonLeft = (maxb - ps):Dot(pd) > (minb - ps):Dot(pd)
     if ent.InvertSides then wagonLeft = not wagonLeft end
-    return wagonLeft == (cabSign(head) > 0)
+    -- In game this came out the wrong way round (the right doors at a left-hand
+    -- platform, refused by the ASNP door interlock): Metrostroi's flag is the
+    -- side the platform is NOT on, relative to the wagon's +x.
+    return wagonLeft ~= (cabSign(head) > 0)
 end
 
 --------------------------------------------------------------------------------
@@ -170,7 +234,105 @@ end
 --------------------------------------------------------------------------------
 -- Driving
 --------------------------------------------------------------------------------
-local function hold(bot) setKV(bot, -1) end   -- T1: with the train stopped the substitution valve holds it
+-- Standing: with ARS on the controller goes to 0 (ARS applies the holding brake
+-- itself at zero speed, and the door circuit wants it); without ARS: T1.
+local function hold(bot)
+    setKV(bot, DR.ArsLimit(bot.head) ~= nil and 0 or -1)
+end
+
+-- What ARS demands of the driver (81-717, ARS-D):
+--   КТ lit (ARS brakes): press КВТ (acknowledge braking) or the EPK trips after a few s
+--   ЛКВД lit: traction cut — controller to 0 (setKV refuses traction meanwhile)
+--   brake line emptied (EPK tripped / emergency): stop, controller to 0, КВТ,
+--     brake valve in the running position, wait for the line to recharge
+-- Returns true while it holds the train (an emergency recovery).
+local function arsGuard(bot, st)
+    local head = bot.head
+    local panel, pn = head.Panel, head.Pneumatic
+    local kt = panel and (panel.KT or 0) > 0.5
+    local wasLkvd = bot.lkvd
+    bot.lkvd = panel and (panel.LKVD or 0) > 0.5 or false
+    if bot.lkvd and not wasLkvd then bot.logT = 0 end   -- the state line right now
+    local tm = pn and pn.BrakeLinePressure
+
+    -- КТ at a stand is the holding brake, nothing to acknowledge
+    local wantKVT = kt and not st.stopped
+    -- ARS overspeed (ЛКВД lit and faster than the code): the EPK holds only while
+    -- the pneumatic brake is applied (КТ) — the electric brake alone is not enough —
+    -- so service braking with the valve plus T2 and КВТ until under the code.
+    -- Under the code with ЛКВД still lit: controller to 0 resets it (КРО).
+    local lim = DR.ArsLimit(head)
+    local over = bot.lkvd and st.speed > (lim or 20) + 0.5
+    if over and not bot.emerg then
+        if not bot.overT then
+            bot.overT = CurTime()
+            DR.Log(bot, Format("ARS overspeed: v=%.1f code=%s — service brake + КВТ", st.speed, tostring(lim)))
+        end
+        setKV(bot, -3, true)
+        if (bot.valveSent or 0) < CurTime() - 2 then
+            inp(head, "Pneumatic", "BrakeSet", pn and pn.ValveType == 1 and 4 or 5); bot.valveSent = CurTime()
+        end
+        if not bot.kvtOn then inp(head, "KVT", "Set", 1); bot.kvtOn = true end
+        return true
+    elseif bot.overT then
+        bot.overT = nil
+        inp(head, "Pneumatic", "BrakeSet", 2); bot.valveSent = CurTime()
+        setKV(bot, 0, true)
+        DR.Log(bot, "ARS overspeed cleared")
+    end
+    if tm and tm < 2.8 then
+        if not bot.emerg then
+            bot.emerg = {}
+            say(bot.cid, "Машинист: экстренное торможение (ЭПК), восстанавливаю.")
+            DR.Log(bot, "EPK/emergency: brake line " .. Format("%.1f", tm))
+        end
+    end
+    if bot.emerg then
+        -- Recovery as a driver does it: stop, controller 0, valve in the running
+        -- position; then close the EPK disconnect valve, ARS off for 5 s, ARS on +
+        -- КВТ, wait for the brake line to recharge, open the EPK valve again.
+        local e, now = bot.emerg, CurTime()
+        setKV(bot, st.stopped and 0 or -3, true)
+        if (bot.valveSent or 0) < now - 3 then inp(head, "Pneumatic", "BrakeSet", 2); bot.valveSent = now end
+        e.step = e.step or "stop"
+        if e.step == "stop" and st.stopped then
+            inp(head, "EPK", "Set", 0)
+            inp(head, "ARS", "Set", 0)
+            e.step, e.t = "arsoff", now
+            DR.Log(bot, "recovery: EPK valve closed, ARS off")
+        elseif e.step == "arsoff" and now - e.t > 5 then
+            inp(head, "ARS", "Set", 1)
+            inp(head, "KVT", "Set", 1); bot.kvtOn = true
+            e.step, e.t = "arson", now
+            DR.Log(bot, "recovery: ARS on, КВТ")
+        elseif e.step == "arson" and now - e.t > 1.5 then
+            inp(head, "KVT", "Set", 0); bot.kvtOn = false
+            if tm and tm >= 4.6 then
+                inp(head, "EPK", "Set", 1)
+                e.step, e.t = "check", now
+                DR.Log(bot, "recovery: brake line " .. Format("%.1f", tm) .. ", EPK valve open")
+            end
+        elseif e.step == "check" and now - e.t > 4 then
+            if tm and tm >= 4.6 then
+                bot.emerg = nil
+                say(bot.cid, "Машинист: ЭПК восстановлен, продолжаю.")
+                DR.Log(bot, "recovered")
+                return false
+            end
+            e.tries = (e.tries or 1) + 1
+            if e.tries > 3 then
+                say(bot.cid, "Машинист: не могу восстановить ЭПК, передаю управление.")
+                DR.Log(bot, "recovery failed, handing over")
+                DR.Stop(head, true)
+                return true
+            end
+            e.step = "stop"   -- the line fell again: once more
+        end
+        return true
+    end
+    if wantKVT ~= (bot.kvtOn or false) then inp(head, "KVT", "Set", wantKVT and 1 or 0); bot.kvtOn = wantKVT end
+    return false
+end
 
 local function doors(bot, st, p)
     local head = bot.head
@@ -185,7 +347,9 @@ local function doors(bot, st, p)
         local left = platformOnCabLeft(head, p.platform)
         if left == nil then bot.doorsState = "skip" return true end
         inp(head, "VUD1", "Set", 0)
-        timer.Simple(0.3, function() if IsValid(head) then press(head, left and "KDL" or "KDP", 0.5) end end)
+        DR.Log(bot, "doors: open " .. (left and "LEFT (KDL)" or "RIGHT (KDP)") .. " at " .. tostring(p.platform.title))
+        -- the button handler checks VUD1 on this side: give the switch time to come back
+        timer.Simple(0.6, function() if IsValid(head) then press(head, left and "KDL" or "KDP", 0.6) end end)
         bot.doorsState, bot.doorsT = "opening", CurTime()
         return false
     end
@@ -201,6 +365,11 @@ local function doors(bot, st, p)
             say(bot.cid, "Машинист: двери не закрываются, жду.")
         end
         return false
+    end
+    if not bot.doorsState and now >= closeAt then
+        -- arrived (or the bot took over) too late to open them: leave them shut
+        bot.doorsState = "skip"
+        DR.Log(bot, "doors: too late to open, departure due")
     end
     return bot.doorsState == "closed" or bot.doorsState == "skip"
 end
@@ -235,7 +404,7 @@ local function run(bot, st, p)
         bot.braking = nil
         return
     end
-    if d and v < 1 and d >= STOP_OK then
+    if d and v < 1 and d >= STOP_OK and d < 40 then
         -- stopped short (the electric brake fades at low speed): creep up
         bot.braking = nil
         setKV(bot, 1)
@@ -269,10 +438,17 @@ local function tick(bot)
     if not c then return end
     bot.cid = c.id
     local st = Line.GetState(c)
+    if CurTime() < (bot.startAt or 0) then return end   -- the cab is being prepared
     if not st or not st.onTrack then hold(bot) return end
     if st.head ~= head then return end   -- a player drives from another cab: hands off
 
+    -- vigilance pedal: held or not (dispatcher_bot_pb), applied live
+    local pb = cvPB:GetInt()
+    if bot.pbSent ~= pb then inp(head, "PB", "Set", pb); bot.pbSent = pb end
+
     local p = plan(bot, c, st)
+    bot.st, bot.p = st, p
+    if arsGuard(bot, st) then return end
     if p.dwell then
         bot.braking = nil
         if not bot.leaving then hold(bot) end
@@ -310,6 +486,8 @@ function DR.Start(head)
     local bot = DR.Bots[head] or {}
     bot.head, bot.kv, bot.kvT, bot.kvSent = head, nil, 0, 0
     bot.braking, bot.leaving, bot.doorsFor, bot.doorsState = nil, nil, nil, nil
+    bot.emerg, bot.kvtOn, bot.lkvd = nil, false, false
+    bot.startAt = CurTime() + 1.5   -- prepare() needs the controller in 0 to set the reverser
     DR.Bots[head] = bot
     head.DispatcherBot = true
     prepare(head)
@@ -338,6 +516,11 @@ timer.Create("Dispatcher_Driver", TICK, 0, function()
     for head, bot in pairs(DR.Bots) do
         if not IsValid(head) then DR.Bots[head] = nil continue end
         local ok, err = pcall(tick, bot)
+        if ok and cvLog:GetBool() and CurTime() - (bot.logT or 0) >= 1 then
+            bot.logT = CurTime()
+            local line = stateLine(bot)
+            if line then DR.Log(bot, line) end
+        end
         if not ok then
             ErrorNoHalt("[Dispatcher] driver: " .. tostring(err) .. "\n")
             DR.Stop(head)
