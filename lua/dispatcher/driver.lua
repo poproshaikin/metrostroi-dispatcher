@@ -386,6 +386,61 @@ end
 --   brake line emptied (EPK tripped / emergency): stop, controller to 0, КВТ,
 --     brake valve in the running position, wait for the line to recharge
 -- Returns true while it holds the train (an emergency recovery).
+-- Overload relay (РП) tripped in some car (it latches, and the БВ, the main
+-- breaker, goes off with it: no traction in that car, the red РП / ЛСН lamps).
+-- As a driver does: handle to 0, then "Возврат РП" — the same button switches
+-- the БВ back on (train wire 17). Logs what the train was doing when it tripped.
+local function rpTripped(head)
+    local list = {}
+    for i, w in ipairs(head.WagonList or { head }) do
+        if IsValid(w) and istable(w.RPvozvrat) and (w.RPvozvrat.Value or 0) > 0.5 then list[#list + 1] = i end
+    end
+    return #list > 0 and list or nil
+end
+
+local function rpGuard(bot, st)
+    local head = bot.head
+    if not istable(head.VozvratRP) then return false end
+    local r = bot.rp
+    if not r then
+        local cars = rpTripped(head)
+        if not cars then return false end
+        local kv = head.KV or {}
+        local pn = head.Pneumatic or {}
+        bot.rp = { t = CurTime(), cars = cars }
+        bot.rpCount = (bot.rpCount or 0) + 1
+        DR.Log(bot, Format("РП tripped in car(s) %s: v=%.1f kv=%s(real %s) TC=%.1f braking=%s",
+            table.concat(cars, ","), st.speed, tostring(bot.kv), tostring(kv.ControllerPosition),
+            pn.BrakeCylinderPressure or -1, tostring(bot.braking)))
+        say(bot.cid, Format("Машинист: сработало реле перегрузки (вагон %s), возвращаю РП.", table.concat(cars, ", ")))
+        r = bot.rp
+    end
+    setKV(bot, 0, true)
+    local t = CurTime() - r.t
+    if t > 1.2 and not r.pressed then
+        r.pressed = CurTime()
+        inp(head, "VozvratRP", "Set", 1)
+        timer.Simple(rnd(0.5, 0.8), function() if IsValid(head) then inp(head, "VozvratRP", "Set", 0) end end)
+    end
+    if r.pressed and CurTime() - r.pressed > 1.5 then
+        if not rpTripped(head) then
+            bot.rp = nil
+            DR.Log(bot, "РП reset, БВ on")
+            say(bot.cid, "Машинист: РП возвращено, БВ включен.")
+            return false
+        end
+        r.tries = (r.tries or 1) + 1
+        if r.tries > 3 then
+            bot.rp = nil
+            say(bot.cid, "Машинист: РП не возвращается, передаю управление.")
+            DR.Stop(head, true)
+            return true
+        end
+        r.pressed = nil   -- press again
+    end
+    return true
+end
+
 local function arsGuard(bot, st)
     local head = bot.head
     local panel, pn = head.Panel, head.Pneumatic
@@ -815,6 +870,7 @@ local function tick(bot)
 
     local p = plan(bot, c, st)
     bot.st, bot.p = st, p
+    if rpGuard(bot, st) then return end
     if arsGuard(bot, st) then return end
     -- stopped short of the mark, the doors not opened yet: draw up first
     -- (the dispatcher counts the arrival within its tolerance already)
