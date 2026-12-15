@@ -56,7 +56,7 @@ A train dispatcher bot that works by itself: gives you a timetable, sets the rou
 [*][b]Schedule[/b] on the station clocks: arrivals and departures, late / early, stopping accuracy.
 [*][b]Automatic routes[/b]: plans the chain of signals to the next stop, throws and holds the switches for your train.
 [*][b]Orders[/b]: turnback, run through, hold, speed restriction (confirm with [b]!понял[/b]).
-[*][b]Calling-on permission[/b] ([b]!пс[/b]) only with a reason, 20 km/h watched.
+[*][b]Calling-on permission[/b] ([b]!пс[/b]) only with y reason, 20 km/h watched.
 [*][b]Broken train rescue scenario[/b] ([b]!вывод[/b]).
 [*][b]HUD[/b]: corner window and the [b]!панель[/b] window (timetable, messages, route).
 [*]Sandbox: nothing is blocked, violations are only counted.

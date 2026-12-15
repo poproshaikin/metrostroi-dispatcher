@@ -815,7 +815,20 @@ local function run(bot, st, p)
         -- apart), the pneumatic brake does the rest
         if v <= PN_SPEED and level < 0 then
             setKV(bot, 0, true)
-            pneu(bot, -level)
+            -- closed loop on the deceleration the train really has: the
+            -- cylinders fill and empty with a lag, so let go as soon as it
+            -- slows harder than the mark needs (it kept braking at 3 km/h and
+            -- stopped 6-9 m short at almost every station)
+            local ms = v / 3.6
+            local need = ms * ms / (2 * math.max(d - ms * 1.2, 0.3))
+            local dec = -(bot.acc or 0)
+            local lv
+            if level == -3 and v < 5 and d < STOP_OK + 1 then lv = 3
+            elseif dec > need * 1.15 then lv = 0
+            elseif dec < need * 0.85 then lv = need > 0.6 and 3 or need > 0.35 and 2 or 1
+            else lv = bot.pnLevel or 1 end
+            bot.pnLevel = lv
+            pneu(bot, lv)
             return
         end
         if bot.pneuOn then pneu(bot, 0) end
