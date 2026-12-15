@@ -36,6 +36,7 @@ local STOP_OK     = 2.5    -- m: close enough to the mark to open the doors
 local DWELL       = 25     -- s at a platform without a timetable
 local DWELL_TURN  = 50     -- s at the last platform before a turnback dead end
 local LIGHTS_OFF_AFTER = 12 -- s after the doors opened there: saloon lights off
+local MIN_OPEN = 12          -- s the doors stay open at least, even when running late
 local CLOSE_AHEAD = 3      -- s before the departure the doors start closing (they take ~3 s)
 local BRAKE_LAG   = 2.5    -- s for the brake to come in after the handle moves
 local TURNOUT_SPEED = 20   -- km/h into / out of a dead end and over diverging switches
@@ -553,7 +554,8 @@ local function doors(bot, st, p)
     if not st.stopped then bot.stopT = nil elseif not bot.stopT then bot.stopT, bot.openDelay = CurTime(), rnd(1.0, 2.5) end
     if not bot.doorsState and not st.stopped then return false end   -- never on the move
     if not bot.doorsState and CurTime() - bot.stopT < bot.openDelay then return false end
-    if not bot.doorsState and now < closeAt then
+    if not bot.doorsState then
+        -- late or not, the passengers get their doors: the stand is just shorter
         local left = platformOnCabLeft(head, p.platform)
         if left == nil then bot.doorsState = "skip" return true end
         inp(head, "VUD1", "Set", 0)
@@ -585,7 +587,8 @@ local function doors(bot, st, p)
             DR.Log(bot, "doors still shut, going on")
         end
     end
-    if (bot.doorsState == "open" or bot.doorsState == "opening") and now >= closeAt then
+    if (bot.doorsState == "open" or bot.doorsState == "opening") and now >= closeAt
+        and CurTime() - bot.doorsT >= MIN_OPEN then
         inp(head, "VUD1", "Set", 1)
         bot.doorsState, bot.doorsT = "closing", CurTime()
     end
@@ -596,11 +599,6 @@ local function doors(bot, st, p)
             say(bot.cid, "Машинист: двери не закрываются, жду.")
         end
         return false
-    end
-    if not bot.doorsState and now >= closeAt then
-        -- arrived (or the bot took over) too late to open them: leave them shut
-        bot.doorsState = "skip"
-        DR.Log(bot, "doors: too late to open, departure due")
     end
     return bot.doorsState == "closed" or bot.doorsState == "skip"
 end
