@@ -249,12 +249,24 @@ local function platformOnCabLeft(head, pl)
     local ent, dd = platformEntAt(head, pl and pl.ent)
     if not IsValid(ent) or not isvector(ent.PlatformStart) or not isvector(ent.PlatformDir) then return end
     local ps, pd = ent.PlatformStart, ent.PlatformDir
+    -- Metrostroi's passenger rule (relative to the wagon's +x)
     local maxb = head:LocalToWorld(Vector(head:OBBMaxs().x, 0, 0))
     local minb = head:LocalToWorld(Vector(head:OBBMins().x, 0, 0))
     local wagonLeft = (maxb - ps):Dot(pd) > (minb - ps):Dot(pd)
     if ent.InvertSides then wagonLeft = not wagonLeft end
-    return wagonLeft == (cabSign(head) > 0), Format("%s #%d%s", tostring(ent.PlatformIndex), ent:EntIndex(),
-        dd and Format(", %.0f u off its markers", dd) or ", the dispatcher's record")
+    local rule = wagonLeft == (cabSign(head) > 0)
+    -- Geometry: the markers stand ~2 m off the track on the platform edge, so
+    -- the side they are on is the platform side. In game the rule opened the
+    -- wrong doors at Токоями, Перловская and Есенинская; the markers were right.
+    local p, ab = head:GetPos(), ent.PlatformEnd - ps
+    local t = ab:LengthSqr() > 0 and math.Clamp((p - ps):Dot(ab) / ab:LengthSqr(), 0, 1) or 0
+    local q = ps + ab * t
+    local side = (q - p):Dot(head:GetRight()) * cabSign(head)   -- > 0: cab's right
+    local left = rule
+    if dd and math.abs(side) > 20 then left = side < 0 end
+    return left, Format("%s #%d%s; markers %.0f u to the %s, Metrostroi rule says %s",
+        tostring(ent.PlatformIndex), ent:EntIndex(), dd and Format(", %.0f u off its markers", dd) or ", the dispatcher's record",
+        math.abs(side), side < 0 and "left" or "right", rule and "left" or "right")
 end
 
 --------------------------------------------------------------------------------
