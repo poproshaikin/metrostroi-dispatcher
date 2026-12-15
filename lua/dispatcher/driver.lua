@@ -36,7 +36,7 @@ local STOP_OK     = 2.5    -- m: close enough to the mark to open the doors
 local DWELL       = 25     -- s at a platform without a timetable
 local DWELL_TURN  = 50     -- s at the last platform before a turnback dead end
 local LIGHTS_OFF_AFTER = 12 -- s after the doors opened there: saloon lights off
-local CLOSE_AHEAD = 7      -- s before the departure the doors start closing
+local CLOSE_AHEAD = 3      -- s before the departure the doors start closing (they take ~3 s)
 local BRAKE_LAG   = 2.5    -- s for the brake to come in after the handle moves
 local TURNOUT_SPEED = 25   -- km/h into a dead end (over its switches)
 local KV_MIN_HOLD = 0.8    -- s between controller moves (except a sharp brake)
@@ -773,7 +773,7 @@ local function tick(bot)
         end
         -- a moment between "all set" and the handle (doors shut, signal open)
         local go = ready and Line.Now() >= p.dep and DR.ArsLimit(head) ~= 0
-        if not go then bot.goT = nil elseif not bot.goT then bot.goT = CurTime() + rnd(1.5, 3.0) end
+        if not go then bot.goT = nil elseif not bot.goT then bot.goT = CurTime() + rnd(0.8, 2.0) end
         if not bot.leaving and go and CurTime() >= bot.goT
             and not redSignalAhead(st, 150) then
             bot.leaving = CurTime()
