@@ -68,10 +68,10 @@ local function stateLine(bot)
     end
     codes[#codes + 1] = "|" .. table.concat(rel, ",")
     local lim = DR.ArsLimit(h)
-    return Format("v=%.1f lim=%s codes=%s kv=%s(real %s) rev=%s LKVD=%d KT=%d KVT=%s EPK=%s TM=%.1f TC=%.1f doors=%s%s %s stop=%s d=%s brk=%s dep=%s doorsSt=%s leaving=%s emerg=%s sig=%s",
+    return Format("v=%.1f lim=%s codes=%s kv=%s(real %s) rev=%s LKVD=%d KT=%d KVT=%s EPK=%s TM=%.1f TC=%.1f vp=%s doors=%s%s %s stop=%s d=%s brk=%s dep=%s doorsSt=%s leaving=%s emerg=%s sig=%s",
         st.speed, tostring(lim), table.concat(codes, ","), tostring(bot.kv), tostring(kv.ControllerPosition), tostring(kv.ReverserPosition),
         panel.LKVD or -1, panel.KT or -1, tostring(bot.kvtOn), tostring(h.ALS_ARS and h.ALS_ARS.EPK),
-        pn.BrakeLinePressure or -1, pn.BrakeCylinderPressure or -1,
+        pn.BrakeLinePressure or -1, pn.BrakeCylinderPressure or -1, tostring(pn.DriverValvePosition),
         st.doors.left and "L" or "-", st.doors.right and "R" or "-",
         p and (p.dwell and "DWELL" or "RUN") or "?", st.stop and st.stop.title or "-",
         st.distToStop and Format("%.1f", st.distToStop) or "-", tostring(bot.braking),
@@ -141,6 +141,7 @@ local function setKV(bot, pos, urgent)
     -- ЛКВД lit: ARS has cut the traction; it comes back only after the controller
     -- has been in 0 (relay КРО) with the speed under the code. No traction till then.
     if pos > 0 and bot.lkvd then pos = 0; urgent = true; bot.wantTraction = now end
+    if pos ~= 0 and bot.pneuOn then pneu(bot, 0) end   -- electric brake / traction: valve to the running position
     if bot.kv == pos then
         if now - (bot.kvSent or 0) > 2 then inp(bot.head, "KV", "ControllerSet", pos); bot.kvSent = now end
         return
@@ -151,6 +152,31 @@ local function setKV(bot, pos, urgent)
     inp(bot.head, "KV", "ControllerSet", pos)
     bot.kv, bot.kvT, bot.kvSent = pos, now, now
 end
+
+-- Pneumatic brake with the driver's valve: 0 release (position 2), 1..3 light..firm.
+-- 013 (Crane 2): positions 3/4/5 hold the line at 4.3/4.0/3.7 by themselves.
+-- 334 (Crane 1): 4 vents continuously, 3 laps — so it goes 4 until the line is
+-- down to the target, then 3 (in the first version 4 was left on: line to 1.8).
+local PN_TARGET = { 4.5, 4.1, 3.7 }
+local function pneu(bot, level)
+    local head, pn = bot.head, bot.head.Pneumatic
+    if not pn then return end
+    local pos
+    if level <= 0 then
+        pos = 2
+    elseif head:GetNW2Int("Crane", 1) == 2 then
+        pos = level + 2
+    else
+        local tm = pn.BrakeLinePressure or 5
+        pos = tm > PN_TARGET[level] + 0.05 and 4 or 3
+    end
+    if bot.valvePos ~= pos or CurTime() - (bot.valveSent or 0) > 2 then
+        inp(head, "Pneumatic", "BrakeSet", pos)
+        bot.valvePos, bot.valveSent = pos, CurTime()
+    end
+    bot.pneuOn = level > 0
+end
+DR.Pneu = pneu
 
 --------------------------------------------------------------------------------
 -- What the cab knows
@@ -258,7 +284,11 @@ local function plan(bot, c, st)
         if nxt then return { platform = nxt.platform, stop = not nxt.skip, limit = nxt.restricted } end
         return { platform = cur and cur.platform, stop = true, last = true }
     end
-    -- no timetable: every platform ahead
+    -- no timetable: every platform ahead; in a turnback dead end / the depot
+    -- the run is over (it needs a cab change): hand over
+    if mem.arrived and (mem.arrived.siding or mem.arrived.depot) then
+        return { dwell = true, platform = mem.arrived }
+    end
     if mem.arrived then
         bot.arrT = bot.arrFor == mem.arrived and bot.arrT or Line.Now()
         bot.arrFor = mem.arrived
@@ -363,7 +393,7 @@ local function arsGuard(bot, st)
         -- КВТ, wait for the brake line to recharge, open the EPK valve again.
         local e, now = bot.emerg, CurTime()
         setKV(bot, st.stopped and 0 or -3, true)
-        if (bot.valveSent or 0) < now - 3 then inp(head, "Pneumatic", "BrakeSet", 2); bot.valveSent = now end
+        pneu(bot, 0)
         e.step = e.step or "stop"
         if e.step == "stop" and st.stopped then
             inp(head, "EPK", "Set", 0)
@@ -519,7 +549,7 @@ local function run(bot, st, p)
     end
 
     if d and d < 0.4 then
-        setKV(bot, -3, true)   -- at the mark (or past it): stop here
+        if v <= 10 then setKV(bot, 0, true); pneu(bot, 3) else setKV(bot, -3, true) end   -- at the mark (or past it): stop here
         bot.braking = nil
         return
     end
@@ -536,10 +566,19 @@ local function run(bot, st, p)
         -- the electric brake is weak at low speed, so firmer the closer it gets)
         local level = areq < 0.2 and (v > 6 or d > 15) and 0 or areq < 0.38 and -1 or areq < 0.6 and -2 or -3
         if v < 5 and d < STOP_OK + 1 then level = -3 end
+        -- at low speed the electric brake fades: handle in 0 (circuit taken
+        -- apart), the pneumatic brake does the rest
+        if v <= 10 and level < 0 then
+            setKV(bot, 0, true)
+            pneu(bot, -level)
+            return
+        end
+        if bot.pneuOn then pneu(bot, 0) end
         setKV(bot, level, level <= -2)
         return
     end
     bot.braking = nil
+    if bot.pneuOn then pneu(bot, 0) end
     if v > vt + 8 then setKV(bot, -2, true)
     elseif v > vt + 3 then setKV(bot, -1)
     elseif v < vt - 5 then
@@ -579,6 +618,7 @@ local function tick(bot)
     end
     if p.dwell then
         bot.braking = nil
+        if bot.pneuOn and st.stopped then pneu(bot, 0) end   -- standing: ARS holds the train
         if not bot.leaving then hold(bot) end
         if not p.dep then
             if not bot.endSaid then
