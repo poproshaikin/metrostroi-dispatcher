@@ -308,8 +308,13 @@ end
 --------------------------------------------------------------------------------
 -- Standing: with ARS on the controller goes to 0 (ARS applies the holding brake
 -- itself at zero speed, and the door circuit wants it); without ARS: T1.
+-- Under "0" / ОЧ (a closed signal ahead) the train is also held on the
+-- pneumatic brake: ARS keeps the EPK only while the brake is on (КТ) — with
+-- the codes flickering 0 / ОЧ at a red, the EPK tripped otherwise.
 local function hold(bot)
-    setKV(bot, DR.ArsLimit(bot.head) ~= nil and 0 or -1)
+    local lim = DR.ArsLimit(bot.head)
+    setKV(bot, lim ~= nil and 0 or -1)
+    if lim ~= nil and lim <= 20 then pneu(bot, 1) elseif bot.pneuOn then pneu(bot, 0) end
 end
 
 -- What ARS demands of the driver (81-717, ARS-D):
@@ -624,7 +629,6 @@ local function tick(bot)
     end
     if p.dwell then
         bot.braking = nil
-        if bot.pneuOn and st.stopped then pneu(bot, 0) end   -- standing: ARS holds the train
         if not bot.leaving then hold(bot) end
         if not p.dep then
             if not bot.endSaid then
