@@ -42,7 +42,7 @@ local function say(cid, text) Dispatcher.Comms.Say(cid, text) end
 
 -- Log to the server console (console.log): events, and with dispatcher_bot_log 1
 -- a state line per bot every second
-local cvPB = CreateConVar("dispatcher_bot_pb", "1", FCVAR_ARCHIVE, "Driver bot: hold the vigilance pedal (1) or not (0)")
+local cvPB = CreateConVar("dispatcher_bot_pb", "1", FCVAR_ARCHIVE, "Driver bot: use the vigilance pedal under 0 / ОЧ (1) or never (0)")
 local cvLog = CreateConVar("dispatcher_bot_log", "1", FCVAR_ARCHIVE, "Driver bot: state line every second in the server console")
 function DR.Log(bot, text)
     MsgN(Format("[Bot %s] %s", IsValid(bot.head) and bot.head:EntIndex() or "?", text))
@@ -125,7 +125,6 @@ local function prepare(head)
         inp(head, "Pneumatic", "BrakeSet", 2)
         inp(head, "ALS", "Set", 1)
         inp(head, "ARS", "Set", 1)
-        inp(head, "PB", "Set", 1)
         inp(head, "VUD1", "Set", 1)
     end)
     -- ARS just switched on rings and arms the EPK: acknowledge with КВТ, as a
@@ -645,8 +644,11 @@ local function tick(bot)
     if not st or not st.onTrack then hold(bot) return end
     if st.head ~= head then return end   -- a player drives from another cab: hands off
 
-    -- vigilance pedal: held or not (dispatcher_bot_pb), applied live
-    local pb = cvPB:GetInt()
+    -- vigilance pedal: only for running under "0" / ОЧ. Held at speed it latches
+    -- ARS relay БР1 (pedal mode) and ARS cuts the traction at 40 km/h — that was
+    -- the ЛКВД at 40–41.5 on every run. dispatcher_bot_pb 0: never.
+    local plim = DR.ArsLimit(head)
+    local pb = (cvPB:GetBool() and plim ~= nil and plim <= 20) and 1 or 0
     if bot.pbSent ~= pb or CurTime() - (bot.pbT or 0) > 2 then inp(head, "PB", "Set", pb); bot.pbSent, bot.pbT = pb, CurTime() end
 
     local p = plan(bot, c, st)
