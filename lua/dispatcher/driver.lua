@@ -826,7 +826,7 @@ local function run(bot, st, p)
             local dec = -(bot.acc or 0)
             local lv
             if level == -3 and v < 5 and d < STOP_OK + 1 then lv = -3
-            elseif dec > need * 1.15 then lv = math.min((bot.lowLevel or -1) + 1, 0)
+            elseif dec > need * 1.15 then lv = math.min((bot.lowLevel or -1) + 1, -1)   -- never back to 0 here: УППС reads that as "no brake"
             elseif dec < need * 0.85 then lv = need > 0.6 and -3 or need > 0.35 and -2 or -1
             else lv = bot.lowLevel or -1 end
             bot.lowLevel = lv
