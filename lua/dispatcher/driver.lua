@@ -190,20 +190,19 @@ local function cabSign(head)
     return head:WorldToLocal(head.DriverSeat:GetPos()).x >= 0 and 1 or -1
 end
 
--- Is the platform on the cab's left? (Metrostroi's own rule for its passengers,
--- relative to the wagon; turned round when the cab is at the wagon's -x end)
+-- Is the platform on the cab's left? Plain geometry: the platform's markers
+-- (start / end, placed on the platform) against the cab's right-hand side. The
+-- InvertSides flag rule got it wrong twice in game.
 local function platformOnCabLeft(head, pl)
     local ent = pl and pl.ent
-    if not IsValid(ent) or not isvector(ent.PlatformStart) or not isvector(ent.PlatformDir) then return end
-    local ps, pd = ent.PlatformStart, ent.PlatformDir
-    local maxb = head:LocalToWorld(Vector(head:OBBMaxs().x, 0, 0))
-    local minb = head:LocalToWorld(Vector(head:OBBMins().x, 0, 0))
-    local wagonLeft = (maxb - ps):Dot(pd) > (minb - ps):Dot(pd)
-    if ent.InvertSides then wagonLeft = not wagonLeft end
-    -- In game this came out the wrong way round (the right doors at a left-hand
-    -- platform, refused by the ASNP door interlock): Metrostroi's flag is the
-    -- side the platform is NOT on, relative to the wagon's +x.
-    return wagonLeft ~= (cabSign(head) > 0)
+    if not IsValid(ent) or not isvector(ent.PlatformStart) or not isvector(ent.PlatformEnd) then return end
+    local a, b = ent.PlatformStart, ent.PlatformEnd
+    local p = head:GetPos()
+    local ab = b - a
+    local t = ab:LengthSqr() > 0 and math.Clamp((p - a):Dot(ab) / ab:LengthSqr(), 0, 1) or 0
+    local q = a + ab * t                         -- nearest point of the platform line
+    local side = (q - p):Dot(head:GetRight()) * cabSign(head)   -- > 0: cab's right
+    return side < 0, side
 end
 
 --------------------------------------------------------------------------------
@@ -359,7 +358,9 @@ local function doors(bot, st, p)
         local left = platformOnCabLeft(head, p.platform)
         if left == nil then bot.doorsState = "skip" return true end
         inp(head, "VUD1", "Set", 0)
-        DR.Log(bot, "doors: open " .. (left and "LEFT (KDL)" or "RIGHT (KDP)") .. " at " .. tostring(p.platform.title))
+        local _, side = platformOnCabLeft(head, p.platform)
+        DR.Log(bot, Format("doors: open %s at %s (platform %.1f m to the cab's %s)", left and "LEFT (KDL)" or "RIGHT (KDP)",
+            tostring(p.platform.title), math.abs(side or 0), (side or 0) < 0 and "left" or "right"))
         -- the button handler checks VUD1 on this side: give the switch time to come back
         timer.Simple(0.6, function() if IsValid(head) then press(head, left and "KDL" or "KDP", 0.6) end end)
         bot.doorsState, bot.doorsT = "opening", CurTime()
