@@ -853,7 +853,11 @@ local function tick(bot)
         if bot.leaving then
             -- start off (through 0 from the holding brake); the Line departure
             -- event ends the dwell once the head has left the platform
-            setKV(bot, st.speed > 30 and 0 or 2)
+            -- (still "standing" for the timetable until the head leaves the
+            -- platform: the dead-end / turnout limit counts here too)
+            local cap = (bot.exitRun or turnoutNear(st, 60, (bot.trainLen or 120) + 10)) and TURNOUT_SPEED - 2 or nil
+            local v = st.speed
+            setKV(bot, (v > 30 or (cap and v >= cap)) and 0 or (cap and v > cap - 6) and 1 or 2)
             if DR.ArsLimit(head) == 0 or redSignalAhead(st, 150) then bot.leaving = nil end   -- closed again
         end
         return
