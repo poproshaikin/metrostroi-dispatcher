@@ -35,6 +35,8 @@ local SIDING_ZONE = 400   -- m around a turnback dead end: ОЧ there is normal
 
 I.Permits = I.Permits or {}   -- [cid] = { reason, signal (name or nil = any), expires }
 I.Active = I.Active or {}     -- [cid] = { path, dir, startX, endX, reason, limit, maxSpeed, warnedAt, violations, since, entered, target }
+Dispatcher.Schedule.Follow("invite.active", I.Active)
+Dispatcher.Schedule.Follow("invite.permits", I.Permits)
 
 -- For scenarios: allow cid an invitation / permission (at `signal`, or anywhere if nil) for ttl seconds
 function I.Permit(cid, reason, signal, ttl)
@@ -262,7 +264,14 @@ hook.Add("Think", "Dispatcher_Invite", function()
 
     for cid, A in pairs(I.Active) do
         local c = Line.GetConsist(cid)
-        local st = c and Line.GetState(c)
+        -- coupled: the id changes, S.Reconcile moves this to the new one within half a second
+        if not c then
+            A.lostAt = A.lostAt or CurTime()
+            if CurTime() - A.lostAt > 3 then I.Active[cid] = nil end
+            continue
+        end
+        A.lostAt = nil
+        local st = Line.GetState(c)
         if not st or not st.onTrack or CurTime() - A.since > EXPIRE then I.Active[cid] = nil continue end
         local along = (st.path == A.path) and (st.x - A.startX) * A.dir or nil
         if along and along > 0 then A.entered = true end
@@ -314,6 +323,6 @@ hook.Add("Think", "Dispatcher_Invite", function()
 end)
 
 hook.Add("Dispatcher_Rekey", "Dispatcher_Invite", function(old, new)
-    I.Active[new], I.Active[old] = I.Active[old], nil
-    I.Permits[new], I.Permits[old] = I.Permits[old], nil
+    Dispatcher.Schedule.MoveKey(I.Active, old, new)
+    Dispatcher.Schedule.MoveKey(I.Permits, old, new)
 end)

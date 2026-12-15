@@ -588,7 +588,7 @@ concommand.Add("dispatcher_off", function(ply)
             if isstring(name) and name:find("^Dispatcher") then hook.Remove(event, name) nh = nh + 1 end
         end
     end
-    local timers = { "Dispatcher_CommsLate", "Dispatcher_Debug", "Dispatcher_RandomOrders", "Dispatcher_OrderAck",
+    local timers = { "Dispatcher_CommsLate", "Dispatcher_CommsDriver", "Dispatcher_Debug", "Dispatcher_RandomOrders", "Dispatcher_OrderAck",
         "Dispatcher_OrderSpeed", "Dispatcher_RouteRelease", "Dispatcher_ScheduleWatch", "Dispatcher_Reconcile", "Dispatcher_SwitchHold" }
     for _, t in ipairs(timers) do timer.Remove(t) end
     local cars, broken = 0, 0

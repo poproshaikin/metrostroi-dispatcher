@@ -704,35 +704,78 @@ end
 
 --------------------------------------------------------------------------------
 -- Consist identity: a consist id (lowest entity index of its wagons) changes when
--- trains are coupled or uncoupled. Every assignment follows its own wagons.
+-- trains are coupled or uncoupled. Every assignment (and mission, invitation:
+-- S.Follow) follows its own wagons.
 --------------------------------------------------------------------------------
+-- Move t[old] to t[new] for a Dispatcher_Rekey handler. When both ids hold
+-- something (two trains coupled), the one already at `new` stays and the old one
+-- is dropped and returned.
+function S.MoveKey(t, old, new)
+    local v = t[old]
+    if v == nil then return end
+    t[old] = nil
+    if t[new] == nil then t[new] = v return end
+    return v
+end
+
+-- Other modules keep state by consist id as well (a rescue mission, an
+-- invitation): their tables are followed through coupling like assignments,
+-- whether the train has a timetable or not.
+S.FollowTables = S.FollowTables or {}   -- [name] = { [cid] = ... }
+S.Known = S.Known or {}                 -- [cid] = wagons, for ids followed only through FollowTables
+function S.Follow(name, t) S.FollowTables[name] = t end
+
 function S.Rekey(old, new)
-    if old == new or S.Assignments[new] then return end
-    local a = S.Assignments[old]
-    S.Assignments[old], S.Assignments[new] = nil, a
-    a.cid = new
-    local O = Dispatcher.Orders
-    if O then
-        if O.Active[old] then O.Active[new], O.Active[old] = O.Active[old], nil; O.Active[new].cid = new end
-        if O.Log[old] then O.Log[new], O.Log[old] = O.Log[old], nil end
+    if old == new then return end
+    local a, dropped = S.Assignments[old], S.Assignments[new]
+    if a and dropped then
+        -- two trains with timetables coupled: the train keeps the one under its id
+        S.Assignments[old] = nil
+        local O = Dispatcher.Orders
+        if O then O.Active[old], O.Log[old] = nil, nil end
+        MsgN(Format("[Dispatcher] consists %d and %d coupled, both had a timetable: %d's dropped", old, new, old))
+        if Dispatcher.Comms then
+            Dispatcher.Comms.Say(new, "Составы сцеплены. Наряд второго поезда снят, следуйте по своему наряду.")
+        end
+    elseif a then
+        S.Assignments[old], S.Assignments[new] = nil, a
+        a.cid = new
+        local O = Dispatcher.Orders
+        if O then
+            if O.Active[old] then O.Active[new], O.Active[old] = O.Active[old], nil; O.Active[new].cid = new end
+            if O.Log[old] then O.Log[new], O.Log[old] = O.Log[old], nil end
+        end
     end
+    S.Known[new], S.Known[old] = S.Known[new] or S.Known[old], nil
     hook.Run("Dispatcher_Rekey", old, new)
 end
 
 function S.Reconcile()
     local consists = Line.GetConsists()
-    local ids = {}
-    for cid in pairs(S.Assignments) do ids[#ids + 1] = cid end
+    local ids, seen = {}, {}
+    local function add(cid) if not seen[cid] then seen[cid] = true; ids[#ids + 1] = cid end end
+    for cid in pairs(S.Assignments) do add(cid) end
+    for _, t in pairs(S.FollowTables) do for cid in pairs(t) do add(cid) end end
+    for cid in pairs(S.Known) do if not seen[cid] then S.Known[cid] = nil end end   -- no longer followed
+
     for _, cid in ipairs(ids) do
         local a = S.Assignments[cid]
-        if not a then continue end
-        if not a.wagons then
+        local wagons = a and a.wagons or S.Known[cid]
+        if not wagons then
             local c = Line.GetConsist(cid)
-            a.wagons = c and table.Copy(c.wagons) or {}
+            if a then
+                wagons = c and table.Copy(c.wagons) or {}
+                a.wagons = wagons
+            elseif c then
+                wagons = table.Copy(c.wagons)
+                S.Known[cid] = wagons
+            else
+                continue   -- no train under this id yet: nothing to follow
+            end
         end
         -- the consist that holds most of our own wagons
         local own = {}
-        for _, w in ipairs(a.wagons) do if IsValid(w) then own[w] = true end end
+        for _, w in ipairs(wagons) do if IsValid(w) then own[w] = true end end
         local best, bestN = nil, 0
         for _, c in ipairs(consists) do
             local n = 0

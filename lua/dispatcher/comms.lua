@@ -9,25 +9,41 @@ Dispatcher.Comms = Comms
 local PREFIX = "[ДЦХ] "
 local BEEP = "buttons/blip1.wav"
 
--- Players to address for a consist: its driver, or everyone in it, or everybody.
+-- Players to address for a consist: its driver; with nobody in the cab, the
+-- players riding it and the last one who drove it (out on the platform, say).
+-- Never the whole server: one driver's "you are late" is nobody else's business.
 local function recipients(cid)
     local c = Line.GetConsist(cid)
     local st = c and Line.GetState(c)
-    if st and IsValid(st.driver) then return { st.driver } end
-    if st and st.bot then
-        -- a bot drives: only the players riding in this train hear it
-        local list = {}
-        for _, ply in ipairs(player.GetHumans()) do
-            local pc = Line.GetPlayerConsist(ply)
-            if pc and pc.id == cid then list[#list + 1] = ply end
-        end
-        return list
+    if st and IsValid(st.driver) then
+        Line.GetMemory(c).lastDriver = st.driver
+        return { st.driver }
     end
-    return player.GetHumans()
+    local list = {}
+    for _, ply in ipairs(player.GetHumans()) do
+        local pc = Line.GetPlayerConsist(ply)
+        if pc and pc.id == cid then list[#list + 1] = ply end
+    end
+    -- a bot drives: only the players riding in this train hear it
+    if st and st.bot then return list end
+    local last = c and Line.GetMemory(c).lastDriver
+    -- (not when they have moved on to another train: that one's messages are theirs now)
+    if IsValid(last) and not table.HasValue(list, last) and not Line.GetPlayerConsist(last) then list[#list + 1] = last end
+    return list
 end
 
+-- Remember who drives each train, for the messages that come while they are out of the cab
+timer.Create("Dispatcher_CommsDriver", 1, 0, function()
+    for _, c in ipairs(Line.GetConsists()) do
+        local st = Line.GetState(c)
+        if st and IsValid(st.driver) then Line.GetMemory(c).lastDriver = st.driver end
+    end
+end)
+
 function Comms.Say(cid, text)
-    for _, ply in ipairs(recipients(cid)) do
+    local list = recipients(cid)
+    if #list == 0 then MsgN(Format("[Dispatcher] to consist %s (nobody to hear it): %s", tostring(cid), text)) end
+    for _, ply in ipairs(list) do
         Dispatcher.Chat(ply, PREFIX .. text)
         ply:SendLua(Format("surface.PlaySound(%q)", BEEP))
         hook.Run("Dispatcher_Said", ply, text)   -- the panel's message history

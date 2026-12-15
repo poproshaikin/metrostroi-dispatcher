@@ -911,7 +911,7 @@ concommand.Add("dispatcher_route", function(ply, _, args)
 end)
 
 hook.Add("Dispatcher_Rekey", "Dispatcher_Routes", function(old, new)
-    R.Done[new], R.Done[old] = R.Done[old], nil
+    Dispatcher.Schedule.MoveKey(R.Done, old, new)
     for _, res in pairs(R.Reserved) do if res.cid == old then res.cid = new end end
 end)
 

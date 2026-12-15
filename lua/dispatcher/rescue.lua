@@ -33,6 +33,7 @@ local UNLOAD_T   = 60     -- s standing at a platform to unload
 local TOL        = 2      -- km/h over the limit before a warning
 
 RS.Missions = RS.Missions or {}   -- [cid] = mission
+Dispatcher.Schedule.Follow("rescue", RS.Missions)   -- the id changes on coupling to the broken train
 
 local function say(cid, text) Dispatcher.Comms.Say(cid, text) end
 local function sgn(b) return b and 1 or -1 end
@@ -567,6 +568,17 @@ hook.Add("Think", "Dispatcher_Rescue", function()
         for _, w in ipairs(M.broken) do if IsValid(w) then valid[#valid + 1] = w end end
         M.broken = valid
         if #valid == 0 then RS.Missions[cid] = nil say(cid, "Неисправный поезд убран — вывод отменён.") continue end
+        -- no train under this id: coupled (S.Reconcile moves the mission to the new id
+        -- within half a second) or the rescue train itself was removed
+        if not c then
+            M.lostAt = M.lostAt or CurTime()
+            if CurTime() - M.lostAt > 5 then
+                RS.Missions[cid] = nil
+                MsgN(Format("[Dispatcher] rescue mission of consist %d dropped: the train is gone", cid))
+            end
+            continue
+        end
+        M.lostAt = nil
         if not st then continue end
         -- the depot tracks are usually not in the track data: off the track = in the depot
         local curLeg = M.phase == "tow" and M.legs and M.legs[M.li]
@@ -733,8 +745,7 @@ hook.Add("Think", "Dispatcher_Rescue", function()
 end)
 
 hook.Add("Dispatcher_Rekey", "Dispatcher_Rescue", function(old, new)
-    local M = RS.Missions[old]
-    if not M then return end
-    RS.Missions[old], RS.Missions[new] = nil, M
-    M.cid = new
+    Dispatcher.Schedule.MoveKey(RS.Missions, old, new)
+    local M = RS.Missions[new]
+    if M then M.cid = new end
 end)

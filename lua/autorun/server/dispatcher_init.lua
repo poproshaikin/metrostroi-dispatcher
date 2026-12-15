@@ -32,8 +32,9 @@ function Dispatcher.Chat(ply, text, kind)
             end
             part = text:sub(1, cut)
         end
-        part = first and part or ("  " .. part)
-        if kind then ply:PrintMessage(kind, part) else ply:ChatPrint(part) end
+        -- continuation lines are indented; the indent is not part of the text
+        local out = first and part or ("  " .. part)
+        if kind then ply:PrintMessage(kind, out) else ply:ChatPrint(out) end
         text = string.TrimLeft(text:sub(#part + 1))
         first = false
     end
