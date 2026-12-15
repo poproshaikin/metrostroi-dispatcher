@@ -409,9 +409,13 @@ local function rpGuard(bot, st)
         local pn = head.Pneumatic or {}
         bot.rp = { t = CurTime(), cars = cars }
         bot.rpCount = (bot.rpCount or 0) + 1
-        DR.Log(bot, Format("РП tripped in car(s) %s: v=%.1f kv=%s(real %s) TC=%.1f braking=%s",
+        local bv = {}
+        for i, w in ipairs(head.WagonList or { head }) do
+            bv[i] = istable(w.BV) and tostring(w.BV.State) or "?"
+        end
+        DR.Log(bot, Format("РП tripped in car(s) %s: v=%.1f kv=%s(real %s) TC=%.1f braking=%s BV=%s acc=%.2f",
             table.concat(cars, ","), st.speed, tostring(bot.kv), tostring(kv.ControllerPosition),
-            pn.BrakeCylinderPressure or -1, tostring(bot.braking)))
+            pn.BrakeCylinderPressure or -1, tostring(bot.braking), table.concat(bv, ","), bot.acc or 0))
         say(bot.cid, Format("Машинист: сработало реле перегрузки (вагон %s), возвращаю РП.", table.concat(cars, ", ")))
         r = bot.rp
     end
