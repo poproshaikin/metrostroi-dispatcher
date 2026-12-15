@@ -106,7 +106,7 @@ end
 --------------------------------------------------------------------------------
 -- On / off: dispatcher_enabled, or !диспетчер [вкл|выкл] (superadmin)
 --------------------------------------------------------------------------------
-Dispatcher.VERSION = "0.9.0-beta"
+Dispatcher.VERSION = "0.10.0-beta"
 local cvEnabled = CreateConVar("dispatcher_enabled", "1", FCVAR_ARCHIVE, "Dispatcher on (1) / off (0)")
 function Dispatcher.IsOn() return cvEnabled:GetBool() end
 

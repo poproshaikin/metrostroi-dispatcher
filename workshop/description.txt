@@ -19,6 +19,9 @@
 [*]Песочница: ничего не блокируется, нарушения только считаются.
 [/list]
 
+[h2]Машинист-бот (экспериментально)[/h2]
+Напишите [b]!бот[/b] в кабине 81-717 — бот поведёт поезд сам: по коду АРС и светофорам, с остановками у знака, дверями, графиком и оборотами со сменой кабины. ДЦХ видит его как обычного машиниста. [b]!бот_стоп[/b] — забрать управление. Пока только 81-717/714.
+
 [h2]Как начать[/h2]
 [olist]
 [*]Сядьте в кабину на платформе (или встаньте целиком на размеченную канаву в депо).
@@ -58,6 +61,8 @@ A train dispatcher bot that works by itself: gives you a timetable, sets the rou
 [*][b]HUD[/b]: corner window and the [b]!панель[/b] window (timetable, messages, route).
 [*]Sandbox: nothing is blocked, violations are only counted.
 [/list]
+
+[b]Driver bot (experimental)[/b]: type [b]!бот[/b] in an 81-717 cab and the bot drives the train itself — ARS codes and signals, stopping at the mark, doors, timetable, turnbacks with a cab change. [b]!бот_стоп[/b] takes control back. 81-717/714 only for now.
 
 Start: sit in the cab at a platform and type [b]!рейс[/b]. All commands: [b]!помощь[/b]. The interface is in Russian.
 
