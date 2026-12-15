@@ -38,7 +38,7 @@ local DWELL_TURN  = 50     -- s at the last platform before a turnback dead end
 local LIGHTS_OFF_AFTER = 12 -- s after the doors opened there: saloon lights off
 local CLOSE_AHEAD = 3      -- s before the departure the doors start closing (they take ~3 s)
 local BRAKE_LAG   = 2.5    -- s for the brake to come in after the handle moves
-local TURNOUT_SPEED = 25   -- km/h into a dead end (over its switches)
+local TURNOUT_SPEED = 20   -- km/h into / out of a dead end and over diverging switches
 local KV_MIN_HOLD = 0.8    -- s between controller moves (except a sharp brake)
 
 local function say(cid, text) Dispatcher.Comms.Say(cid, text) end
@@ -685,7 +685,7 @@ local function run(bot, st, p)
     if p.limit then vmax = math.min(vmax, p.limit - 3) end
     -- over a turnout set to the diverging track: slowly, from 60 m before it
     -- until the whole train is over (train length + a margin)
-    if turnoutNear(st, 60, (bot.trainLen or 120) + 10) then vmax = math.min(vmax, TURNOUT_SPEED - 3) end
+    if turnoutNear(st, 60, (bot.trainLen or 120) + 10) then vmax = math.min(vmax, TURNOUT_SPEED - 2) end
     -- an invitation signal: at most 20 km/h from it on (it went past one at 28),
     -- for the train's length + 200 m past it
     local inv = inviteAhead(st, 300)
@@ -698,11 +698,11 @@ local function run(bot, st, p)
     -- into a dead end / over its switches: slowly (it took them at 40 in game)
     if bot.exitRun then
         bot.exitRun = bot.exitRun + v / 3.6 * TICK
-        if bot.exitRun < 250 then vmax = math.min(vmax, TURNOUT_SPEED) else bot.exitRun = nil end
+        if bot.exitRun < 250 then vmax = math.min(vmax, TURNOUT_SPEED - 2) else bot.exitRun = nil end
     end
     -- (the whole way from the platform: the mark distance is not known at once)
     if p.platform and (p.platform.siding or p.platform.depot) and (not dMark or dMark < 500) then
-        vmax = math.min(vmax, TURNOUT_SPEED)
+        vmax = math.min(vmax, TURNOUT_SPEED - 2)
     end
 
     -- braking curve to the stop mark (only when the mark is on this track path)
@@ -842,11 +842,13 @@ local function tick(bot)
             and not redSignalAhead(st, 150) then
             bot.leaving = CurTime()
         end
-        if bot.leaving and bot.lightsOff and p.platform and (p.platform.siding or p.platform.depot) then
-            bot.lightsOff = nil
-            inp(head, "L_1", "Set", 1)
-            DR.Log(bot, "saloon lights on, leaving the dead end")
-            bot.exitRun = 0   -- out over the switches slowly too
+        if bot.leaving and p.platform and (p.platform.siding or p.platform.depot) and not bot.exitRun then
+            bot.exitRun = 0   -- out over the switches slowly too (whatever the lights)
+            if bot.lightsOff then
+                bot.lightsOff = nil
+                inp(head, "L_1", "Set", 1)
+                DR.Log(bot, "saloon lights on, leaving the dead end")
+            end
         end
         if bot.leaving then
             -- start off (through 0 from the holding brake); the Line departure
