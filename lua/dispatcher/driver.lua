@@ -36,6 +36,7 @@ local STOP_OK     = 2.5    -- m: close enough to the mark to open the doors
 local DWELL       = 25     -- s at a platform without a timetable
 local CLOSE_AHEAD = 7      -- s before the departure the doors start closing
 local BRAKE_LAG   = 2.5    -- s for the brake to come in after the handle moves
+local TURNOUT_SPEED = 25   -- km/h into a dead end (over its switches)
 local KV_MIN_HOLD = 0.8    -- s between controller moves (except a sharp brake)
 
 local function say(cid, text) Dispatcher.Comms.Say(cid, text) end
@@ -286,7 +287,7 @@ local function plan(bot, c, st)
         if cur and not cur.factDep and cur.dep then
             -- standing at the end of the last trip, the next one starts the other
             -- way (opposite platform, a dead end behind): that needs a cab change
-            if mem.arrived and (cur.platform == Line.OppositePlatform(mem.arrived) or cur.reverse
+            if mem.arrived and bot.turnedAt ~= mem.arrived and (cur.platform == Line.OppositePlatform(mem.arrived) or cur.reverse
                 or (cur.platform.siding and cur.platform.reverseIn)) then
                 return { dwell = true, platform = mem.arrived }
             end
@@ -302,7 +303,7 @@ local function plan(bot, c, st)
     if mem.arrived and (mem.arrived.siding or mem.arrived.depot) then
         -- taken over while standing there (the cab already changed): drive out
         -- once the exit signal opens; arrived there under the bot: hand over
-        if bot.startArrived == mem.arrived then
+        if bot.startArrived == mem.arrived or bot.turnedAt == mem.arrived then
             return { dwell = true, platform = mem.arrived, dep = bot.startedAt + 5, free = true }
         end
         return { dwell = true, platform = mem.arrived }
@@ -565,6 +566,14 @@ local SIGNAL_GAP = 6   -- m short of a closed signal
 local function run(bot, st, p)
     local v = st.speed
     local lim, why = DR.ArsLimit(bot.head)
+    -- In a dead end the code is often "0" / ОЧ for the last metres: with the
+    -- mark close and no closed signal before it, go on under the pedal at <=15
+    -- (the pedal is pressed whenever the code is 0 / ОЧ)
+    local dMark = p.stop and p.platform and st.stop == p.platform and st.distToStop or nil
+    if lim == 0 and p.platform and (p.platform.siding or p.platform.depot) and dMark and dMark < 80
+        and not redSignalAhead(st, dMark + 5) then
+        lim, why = 19, "педаль"
+    end
     if lim == 0 then
         -- stop indication: brake to a stand and wait for a code
         if st.stopped then hold(bot) else setKV(bot, v > 20 and -3 or -2, true) end
@@ -577,6 +586,10 @@ local function run(bot, st, p)
     bot.waitSaid = nil
     local vmax = (lim or NO_ARS_CAP) - ARS_MARGIN
     if p.limit then vmax = math.min(vmax, p.limit - 3) end
+    -- into a dead end / over its switches: slowly (it took them at 40 in game)
+    if p.platform and (p.platform.siding or p.platform.depot) and dMark and dMark < 500 then
+        vmax = math.min(vmax, TURNOUT_SPEED)
+    end
 
     -- braking curve to the stop mark (only when the mark is on this track path)
     local d = p.stop and p.platform and st.stop == p.platform and st.distToStop or nil
@@ -658,6 +671,7 @@ local function tick(bot)
     if CurTime() < (bot.startAt or 0) then return end   -- the cab is being prepared
     if not st or not st.onTrack then hold(bot) return end
     if st.head ~= head then return end   -- a player drives from another cab: hands off
+    if bot.turn then DR.TurnBack(bot, c, st, bot.p or {}) return end   -- changing cabs
 
     -- vigilance pedal: only for running under "0" / ОЧ. Held at speed it latches
     -- ARS relay БР1 (pedal mode) and ARS cuts the traction at 40 km/h — that was
@@ -683,6 +697,7 @@ local function tick(bot)
     end
     if p.dwell then
         bot.braking = nil
+        if not p.dep and DR.TurnBack(bot, c, st, p) then return end
         if not bot.leaving then hold(bot) end
         if not p.dep then
             if not bot.endSaid then
@@ -712,6 +727,86 @@ local function tick(bot)
 end
 
 --------------------------------------------------------------------------------
+-- Cab change (turnback)
+--------------------------------------------------------------------------------
+local cvWalk = CreateConVar("dispatcher_bot_cabchange", "20", FCVAR_ARCHIVE, "Driver bot: seconds to walk to the other cab")
+
+-- The wagon at the other end of the consist, if it has a cab the bot can drive
+local function otherCab(c, head)
+    local first, last = c.wagons[1], c.wagons[#c.wagons]
+    local other = (first == head) and last or (last == head) and first or nil
+    if other and other ~= head and DR.Supported(other) then return other end
+end
+
+-- Shut the cab down as a driver leaving it: train braked on the line (lap),
+-- disconnect valves closed, handle 0, reverser 0, key out, ALS / ARS off
+local function shutCab(head)
+    inp(head, "KV", "ControllerSet", 0)
+    timer.Simple(0.3, function()
+        if not IsValid(head) then return end
+        inp(head, "KV", "ReverserSet", 0)
+        inp(head, "DriverValveDisconnect", "Set", 0)
+        inp(head, "DriverValveBLDisconnect", "Set", 0)
+        inp(head, "DriverValveTLDisconnect", "Set", 0)
+        inp(head, "ARS", "Set", 0)
+        inp(head, "ALS", "Set", 0)
+        inp(head, "PB", "Set", 0)
+        inp(head, "KVT", "Set", 0)
+        timer.Simple(0.3, function()
+            if IsValid(head) and head.OnButtonPress then pcall(head.OnButtonPress, head, "KVWrenchNone") end
+        end)
+    end)
+end
+
+-- Returns true while it is turning the train (keeps the tick)
+function DR.TurnBack(bot, c, st, p)
+    local head = bot.head
+    local other = otherCab(c, head)
+    if not other then return false end
+    local t = bot.turn
+    if not t then
+        if not st.stopped or st.doors.left or st.doors.right then return true end
+        bot.turn = { step = "brake", t = CurTime(), at = Line.GetMemory(c).arrived }
+        say(bot.cid, Format("Машинист: на %s, меняю кабину.", p.platform and p.platform.title or "конечной"))
+        DR.Log(bot, "turnback: braking on the line before leaving the cab")
+        return true
+    end
+    local now = CurTime()
+    if t.step == "brake" then
+        -- brake on the line, then lap, so the train stays braked meanwhile
+        setKV(bot, 0, true)
+        pneu(bot, 3)
+        local tm = head.Pneumatic and head.Pneumatic.BrakeLinePressure or 5
+        if tm <= PN_TARGET[3] + 0.15 or now - t.t > 12 then
+            if head:GetNW2Int("Crane", 1) ~= 2 then inp(head, "Pneumatic", "BrakeSet", 3) end
+            shutCab(head)
+            t.step, t.t = "walk", now
+            DR.Log(bot, Format("turnback: cab shut (line %.1f), walking %d s to wagon %d", tm, cvWalk:GetInt(), other:EntIndex()))
+        end
+        return true
+    elseif t.step == "walk" then
+        if now - t.t < math.max(cvWalk:GetFloat(), 2) then return true end
+        -- take the other cab
+        DR.Bots[head] = nil
+        head.DispatcherBot = nil
+        bot.head = other
+        DR.Bots[other] = bot
+        other.DispatcherBot = true
+        bot.kv, bot.kvT, bot.kvSent, bot.valvePos, bot.pneuOn = nil, 0, 0, nil, nil
+        bot.braking, bot.leaving, bot.doorsFor, bot.doorsState = nil, nil, nil, nil
+        -- the line was lapped on purpose (train braked): counts as charged
+        bot.tmCharged, bot.lkvd, bot.kvtOn, bot.vbdTried, bot.emerg = true, false, false, nil, nil
+        bot.turnedAt, bot.turn = t.at, nil
+        bot.startAt = CurTime() + 1.5
+        prepare(other)
+        say(bot.cid, "Машинист: принял кабину, готовлюсь к отправлению.")
+        DR.Log(bot, "turnback: took the cab of wagon " .. other:EntIndex())
+        return true
+    end
+    return true
+end
+
+--------------------------------------------------------------------------------
 -- Start / stop
 --------------------------------------------------------------------------------
 function DR.Start(head)
@@ -722,6 +817,7 @@ function DR.Start(head)
     bot.emerg, bot.kvtOn, bot.lkvd = nil, false, false
     bot.startedAt, bot.startArrived = nil, nil
     bot.tmCharged, bot.chargeSaid, bot.vbdTried = nil, nil, nil
+    bot.turn, bot.turnedAt = nil, nil
     bot.startAt = CurTime() + 1.5   -- prepare() needs the controller in 0 to set the reverser
     DR.Bots[head] = bot
     head.DispatcherBot = true
