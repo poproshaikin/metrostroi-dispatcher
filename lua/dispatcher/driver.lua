@@ -438,23 +438,16 @@ local function arsGuard(bot, st)
         bot.lkvdStuck = bot.lkvdStuck or CurTime()
         local t = CurTime() - bot.lkvdStuck
         if t > 6 and t < 7.5 then wantKVT = true end
-        if t > 15 and not bot.arsRestart then
-            bot.arsRestart = CurTime()
-            inp(head, "ARS", "Set", 0)
-            DR.Log(bot, "ЛКВД stuck at a stand: ARS restart")
+        if t > 15 then
+            -- ARS restart the full way: EPK disconnect valve closed FIRST (ARS
+            -- switched off with the valve open dumps the line: the EPK tripped)
+            bot.lkvdStuck = nil
+            bot.emerg = { lkvd = true }
+            DR.Log(bot, "ЛКВД stuck at a stand: ARS restart (EPK valve closed)")
             say(bot.cid, "Машинист: ЛКВД не гаснет, перезапускаю АРС.")
         end
     else
         bot.lkvdStuck = nil
-    end
-    if bot.arsRestart then
-        local t = CurTime() - bot.arsRestart
-        if t > 3 and t < 4.5 then
-            if not bot.arsRestartOn then bot.arsRestartOn = true; inp(head, "ARS", "Set", 1); bot.pbUntil = CurTime() + 3 end
-            wantKVT = true
-        end
-        if t >= 4.5 and t < 5.5 then wantKVT = true end
-        if t >= 5.5 then bot.arsRestart, bot.lkvdStuck, bot.arsRestartOn = nil, nil, nil end
     end
     -- the line has to be charged once before a drop counts as an EPK trip (a
     -- train taken over with an empty line is not an emergency: charge it first)
