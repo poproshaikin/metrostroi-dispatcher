@@ -491,7 +491,27 @@ local function doors(bot, st, p)
         bot.doorsState, bot.doorsT = "opening", CurTime()
         return false
     end
-    if bot.doorsState == "opening" and (open or CurTime() - bot.doorsT > 6) then bot.doorsState = "open" end
+    if bot.doorsState == "opening" then
+        local t = CurTime() - bot.doorsT
+        if open then
+            bot.doorsState = "open"
+        elseif t > 3 and not bot.vbdTried and istable(head.VBD) then
+            -- 81-717 МВМ: the door command passes only with ASNP confirming the
+            -- side (K1/K2) or the door-blocking switch ВБД off; ASNP not set up
+            -- on a fresh train: switch ВБД off and press again, as a driver does
+            bot.vbdTried = true
+            inp(head, "VBD", "Set", 0)
+            local panel = head.Panel or {}
+            DR.Log(bot, Format("doors did not open (DoorsLeft=%s DoorsRight=%s VUD1=%s): ВБД off, pressing again",
+                tostring(panel.DoorsLeft), tostring(panel.DoorsRight), tostring(head.VUD1 and head.VUD1.Value)))
+            say(bot.cid, "Машинист: двери заблокированы АСНП, выключил ВБД.")
+            local left = platformOnCabLeft(head, p.platform)
+            timer.Simple(0.4, function() if IsValid(head) then press(head, left and "KDL" or "KDP", 0.6) end end)
+        elseif t > 8 then
+            bot.doorsState = "open"
+            DR.Log(bot, "doors still shut, going on")
+        end
+    end
     if (bot.doorsState == "open" or bot.doorsState == "opening") and now >= closeAt then
         inp(head, "VUD1", "Set", 1)
         bot.doorsState, bot.doorsT = "closing", CurTime()
@@ -679,7 +699,7 @@ function DR.Start(head)
     bot.braking, bot.leaving, bot.doorsFor, bot.doorsState = nil, nil, nil, nil
     bot.emerg, bot.kvtOn, bot.lkvd = nil, false, false
     bot.startedAt, bot.startArrived = nil, nil
-    bot.tmCharged, bot.chargeSaid = nil, nil
+    bot.tmCharged, bot.chargeSaid, bot.vbdTried = nil, nil, nil
     bot.startAt = CurTime() + 1.5   -- prepare() needs the controller in 0 to set the reverser
     DR.Bots[head] = bot
     head.DispatcherBot = true
