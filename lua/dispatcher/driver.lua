@@ -882,7 +882,10 @@ local function tick(bot)
     -- the ЛКВД at 40–41.5 on every run. dispatcher_bot_pb 0: never.
     local plim = DR.ArsLimit(head)
     -- (and for a few seconds after ARS has been switched on, whatever the code)
-    local pb = ((cvPB:GetBool() and plim ~= nil and plim <= 20) or CurTime() < (bot.pbUntil or 0)) and 1 or 0
+    -- no code at all (lim nil, gaps at some platforms) is ОЧ for ARS: it brakes
+    -- unless the pedal is held — at low speed only (held at 40+ it cuts traction)
+    local pb = ((cvPB:GetBool() and ((plim ~= nil and plim <= 20) or (plim == nil and st.speed < 30)))
+        or CurTime() < (bot.pbUntil or 0)) and 1 or 0
     if bot.pbSent ~= pb or CurTime() - (bot.pbT or 0) > 2 then inp(head, "PB", "Set", pb); bot.pbSent, bot.pbT = pb, CurTime() end
 
     local p = plan(bot, c, st)
