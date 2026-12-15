@@ -622,6 +622,10 @@ local function run(bot, st, p)
     local vmax = (lim or NO_ARS_CAP) - ARS_MARGIN
     if p.limit then vmax = math.min(vmax, p.limit - 3) end
     -- into a dead end / over its switches: slowly (it took them at 40 in game)
+    if bot.exitRun then
+        bot.exitRun = bot.exitRun + v / 3.6 * TICK
+        if bot.exitRun < 250 then vmax = math.min(vmax, TURNOUT_SPEED) else bot.exitRun = nil end
+    end
     -- (the whole way from the platform: the mark distance is not known at once)
     if p.platform and (p.platform.siding or p.platform.depot) and (not dMark or dMark < 500) then
         vmax = math.min(vmax, TURNOUT_SPEED)
@@ -763,6 +767,7 @@ local function tick(bot)
             bot.lightsOff = nil
             inp(head, "L_1", "Set", 1)
             DR.Log(bot, "saloon lights on, leaving the dead end")
+            bot.exitRun = 0   -- out over the switches slowly too
         end
         if bot.leaving then
             -- start off (through 0 from the holding brake); the Line departure
