@@ -135,6 +135,7 @@ end
 
 -- Controller position: -3 T2, -2 T1A, -1 T1, 0, 1 X1, 2 X2, 3 X3.
 -- Re-sent every 2 s (an input can be dropped while the key / reverser settle).
+local pneu   -- (below; setKV releases the pneumatic brake)
 local function setKV(bot, pos, urgent)
     local now = CurTime()
     -- ЛКВД lit: ARS has cut the traction; it comes back only after the controller
@@ -157,7 +158,7 @@ end
 -- 334 (Crane 1): 4 vents continuously, 3 laps — so it goes 4 until the line is
 -- down to the target, then 3 (in the first version 4 was left on: line to 1.8).
 local PN_TARGET = { 4.5, 4.1, 3.7 }
-local function pneu(bot, level)
+function pneu(bot, level)
     local head, pn = bot.head, bot.head.Pneumatic
     if not pn then return end
     local pos
