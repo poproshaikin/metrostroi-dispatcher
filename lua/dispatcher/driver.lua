@@ -36,6 +36,7 @@ local STOP_OK     = 2.5    -- m: close enough to the mark to open the doors
 local DWELL       = 25     -- s at a platform without a timetable
 local DWELL_TURN  = 50     -- s at the last platform before a turnback dead end
 local LIGHTS_OFF_AFTER = 12 -- s after the doors opened there: saloon lights off
+local CREEP_MIN = 5          -- m short of the mark at a stand: draw up only from this far
 local MIN_OPEN = 12          -- s the doors stay open at least, even when running late
 local CLOSE_AHEAD = 3      -- s before the departure the doors start closing (they take ~3 s)
 local BRAKE_LAG   = 2.5    -- s for the brake to come in after the handle moves
@@ -817,11 +818,26 @@ local function tick(bot)
     if arsGuard(bot, st) then return end
     -- stopped short of the mark, the doors not opened yet: draw up first
     -- (the dispatcher counts the arrival within its tolerance already)
+    -- (a few metres short is fine; and if the train does not get going on X1
+    -- within a few seconds, open the doors where it stands)
     if p.dwell and not bot.doorsState and not bot.leaving and st.stop == p.platform
-        and st.distToStop and st.distToStop >= STOP_OK and st.distToStop < 60 then
+        and st.distToStop and st.distToStop >= CREEP_MIN and st.distToStop < 60
+        and bot.creepGaveUp ~= p.platform then
+        if st.stopped then
+            bot.creepT = bot.creepT or CurTime()
+            if CurTime() - bot.creepT > 6 then
+                bot.creepGaveUp, bot.creepT = p.platform, nil
+                setKV(bot, 0, true)
+                DR.Log(bot, Format("draw-up: the train does not move, doors here (%.1f m short)", st.distToStop))
+                return
+            end
+        else
+            bot.creepT = nil
+        end
         run(bot, st, { platform = p.platform, stop = true })
         return
     end
+    bot.creepT = nil
     if p.dwell and not st.stopped and not bot.leaving then
         -- "arrived" (within the dispatcher's tolerance) but still rolling: stop
         if st.speed > 10 then setKV(bot, -3, true) else setKV(bot, 0, true); pneu(bot, 3) end
