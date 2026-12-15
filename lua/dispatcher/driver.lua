@@ -250,8 +250,8 @@ end
 -- cab is at the wagon's -x end. Second value: the platform entity's offset to
 -- the cab's right (units, < 0 = left), a cross-check for the log.
 -- The platform entity for the track the train stands on: its start / end markers
--- lie on that track. A station has one per track (Перловская: the dispatcher's
--- record pointed at the other track's, the doors opened on the wrong side).
+-- lie on that track. A station has one per track, and the dispatcher's record
+-- can point at the other track's (the doors then open on the wrong side).
 local function platformEntAt(head, fallback)
     local p, best, bestD = head:GetPos(), nil, 150   -- units off the marker line
     for _, e in ipairs(ents.FindByClass("gmod_track_platform")) do
@@ -283,8 +283,8 @@ local function platformOnCabLeft(head, pl)
     if ent.InvertSides then wagonLeft = not wagonLeft end
     local rule = wagonLeft == (cabSign(head) > 0)
     -- Geometry: the markers stand ~2 m off the track on the platform edge, so
-    -- the side they are on is the platform side. In game the rule opened the
-    -- wrong doors at Токоями, Перловская and Есенинская; the markers were right.
+    -- the side they are on is the platform side. Metrostroi's rule (InvertSides)
+    -- is not reliable for this: it gave the wrong side on several platforms.
     local p, ab = head:GetPos(), ent.PlatformEnd - ps
     local t = ab:LengthSqr() > 0 and math.Clamp((p - ps):Dot(ab) / ab:LengthSqr(), 0, 1) or 0
     local q = ps + ab * t
@@ -325,9 +325,9 @@ local function plan(bot, c, st)
             return { platform = cur.platform, stop = true }
         end
         if nxt then return { platform = nxt.platform, stop = not nxt.skip, limit = nxt.restricted } end
-        -- left the last stop of this trip (out of the turnback dead end): the
-        -- next trip's first platform is where it stops (it ran through
-        -- Красноярская here: the plan still pointed at the dead end behind)
+        -- left the last stop of this trip (out of a turnback dead end): stop at
+        -- the next trip's first platform (otherwise the plan still points at the
+        -- dead end behind and the train runs through it)
         local nt = a.trips and a.trips[(a.ti or 1) + 1]
         if cur and cur.factDep and nt and nt.stops[1] then
             return { platform = nt.stops[1].platform, stop = true }
@@ -423,8 +423,8 @@ local function arsGuard(bot, st)
         say(bot.cid, "Машинист: сработал автостоп, восстанавливаю.")
         DR.Log(bot, "autostop tripped (UAVAC open)")
     end
-    -- ЛКВД lit at a stand and it does not go out with the handle in 0 (seen on
-    -- an up-grade at Заря): КВТ, then an ARS restart — what a driver does
+    -- ЛКВД lit at a stand and it does not go out with the handle in 0 (e.g. on
+    -- an up-grade): КВТ, then an ARS restart — what a driver does
     if st.stopped and bot.lkvd and not bot.emerg and bot.wantTraction and CurTime() - bot.wantTraction < 1 then
         bot.lkvdStuck = bot.lkvdStuck or CurTime()
         local t = CurTime() - bot.lkvdStuck
@@ -654,7 +654,7 @@ local function run(bot, st, p)
     -- The brake does not act at once (the circuit assembles, the cylinders fill):
     -- to START braking, plan as if the mark were BRAKE_LAG s of running closer.
     -- Once braking the brake is in, a short lag is enough (with the full lag it
-    -- over-braked and stopped 23 m short at Ярославская).
+    -- over-braked and stopped well short of the mark).
     local vt, areq = vmax, 0
     if d then
         local ms = v / 3.6
@@ -671,7 +671,7 @@ local function run(bot, st, p)
     end
     if d and v < 1 and d >= STOP_OK then
         -- stopped short (the electric brake fades at low speed; an up-grade):
-        -- close: creep up on X1; far (stood 108 m short at Заря holding T1):
+        -- close: creep up on X1; far (otherwise it can stand there holding T1):
         -- drive on normally
         bot.braking = nil
         if d < 60 then setKV(bot, 1) return end
