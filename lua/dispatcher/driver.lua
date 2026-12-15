@@ -146,9 +146,9 @@ local function prepare(head)
         { 0.4, 0.7, function() inp(head, "ARS", "Set", 1) end },
         -- ARS just switched on rings and arms the EPK: acknowledge with КВТ, as a
         -- driver does, or the EPK trips a few seconds later
-        -- and the vigilance pedal right away (under "0" / ОЧ — a dead end, a red —
-        -- ARS wants it at once; the tick runs only when the cab is ready and the
-        -- EPK tripped meanwhile). The tick releases it if the code is higher.
+        -- and the vigilance pedal right away: ARS wants it every time it is
+        -- switched on (the EPK tripped when it came seconds later). Held a few
+        -- seconds into the run, then only under "0" / ОЧ.
         { 0.3, 0.6, function() inp(head, "PB", "Set", 1); inp(head, "KVT", "Set", 1) end },
         { 1.2, 1.8, function() inp(head, "KVT", "Set", 0) end },
         { 0.4, 0.7, function() inp(head, "VUD1", "Set", 1) end },
@@ -443,9 +443,12 @@ local function arsGuard(bot, st)
     end
     if bot.arsRestart then
         local t = CurTime() - bot.arsRestart
-        if t > 3 and t < 4.5 then inp(head, "ARS", "Set", 1); wantKVT = true end
+        if t > 3 and t < 4.5 then
+            if not bot.arsRestartOn then bot.arsRestartOn = true; inp(head, "ARS", "Set", 1); bot.pbUntil = CurTime() + 3 end
+            wantKVT = true
+        end
         if t >= 4.5 and t < 5.5 then wantKVT = true end
-        if t >= 5.5 then bot.arsRestart, bot.lkvdStuck = nil, nil end
+        if t >= 5.5 then bot.arsRestart, bot.lkvdStuck, bot.arsRestartOn = nil, nil, nil end
     end
     -- the line has to be charged once before a drop counts as an EPK trip (a
     -- train taken over with an empty line is not an emergency: charge it first)
@@ -487,6 +490,7 @@ local function arsGuard(bot, st)
             say(bot.cid, "Машинист: закрыл разобщительный кран ЭПК, выключил АРС на 5 с.")
         elseif e.step == "arsoff" and now - e.t > 5 then
             inp(head, "ARS", "Set", 1)
+            inp(head, "PB", "Set", 1); bot.pbUntil = now + 3   -- the pedal, always after ARS on
             inp(head, "KVT", "Set", 1); bot.kvtOn = true
             e.step, e.t = "arson", now
             DR.Log(bot, "recovery: ARS on, КВТ")
@@ -727,7 +731,8 @@ local function tick(bot)
     -- ARS relay БР1 (pedal mode) and ARS cuts the traction at 40 km/h — that was
     -- the ЛКВД at 40–41.5 on every run. dispatcher_bot_pb 0: never.
     local plim = DR.ArsLimit(head)
-    local pb = (cvPB:GetBool() and plim ~= nil and plim <= 20) and 1 or 0
+    -- (and for a few seconds after ARS has been switched on, whatever the code)
+    local pb = ((cvPB:GetBool() and plim ~= nil and plim <= 20) or CurTime() < (bot.pbUntil or 0)) and 1 or 0
     if bot.pbSent ~= pb or CurTime() - (bot.pbT or 0) > 2 then inp(head, "PB", "Set", pb); bot.pbSent, bot.pbT = pb, CurTime() end
 
     local p = plan(bot, c, st)
@@ -877,6 +882,7 @@ function DR.TurnBack(bot, c, st, p)
         bot.turnedAt, bot.turn = t.at, nil
         timer.Simple(0.6, function() if IsValid(other) then inp(other, "L_1", "Set", 0) end end)   -- dark until it leaves
         bot.startAt = CurTime() + prepare(other) + rnd(0.5, 1.2)
+        bot.pbUntil = bot.startAt + 3   -- prepare() pressed the pedal with ARS on: keep it
         say(bot.cid, "Машинист: принял кабину, готовлюсь к отправлению.")
         DR.Log(bot, "turnback: took the cab of wagon " .. other:EntIndex())
         return true
@@ -899,6 +905,7 @@ function DR.Start(head)
     DR.Bots[head] = bot
     head.DispatcherBot = true
     bot.startAt = CurTime() + prepare(head) + rnd(0.5, 1.2)   -- drives once the cab is ready
+    bot.pbUntil = bot.startAt + 3   -- prepare() pressed the pedal with ARS on: keep it
     -- The tail cab as left by the spawner ("запущен полностью") has the saloon
     -- lights, БПСН and МК on too: they feed the same train wires (27, 69, 22),
     -- so switching them off from the head did nothing. Shut them there.
