@@ -101,6 +101,20 @@ local function inp(head, sys, name, v)
     if istable(s) and s.TriggerInput then pcall(s.TriggerInput, s, name, v) end
 end
 
+-- Human pace: a random pause in [a, b] s, and a chain of cab actions with
+-- such pauses between them (a driver does not flip ten switches in one frame)
+local function rnd(a, b) return a + math.random() * (b - a) end
+DR.Rnd = rnd
+local function seq(head, steps)
+    local t = 0
+    for _, st in ipairs(steps) do
+        t = t + rnd(st[1], st[2])
+        local fn = st[3]
+        timer.Simple(t, function() if IsValid(head) then fn() end end)
+    end
+    return t
+end
+
 local function press(head, button, hold)
     if not head.OnButtonPress then return end
     pcall(head.OnButtonPress, head, button)
@@ -116,26 +130,26 @@ end
 
 -- Make the cab ready: controller key in, reverser forward, brake valve
 -- connected and in the running position, ALS / ARS on, vigilance pedal held.
+-- Returns how long it takes.
 local function prepare(head)
-    if head.OnButtonPress and (head.KVWrenchMode or 0) == 0 then pcall(head.OnButtonPress, head, "KVWrenchKV") end
-    inp(head, "KV", "ControllerSet", 0)
-    timer.Simple(0.3, function()
-        if not IsValid(head) then return end
-        inp(head, "KV", "ReverserSet", 1)
-        inp(head, "DriverValveDisconnect", "Set", 1)
-        inp(head, "DriverValveBLDisconnect", "Set", 1)
-        inp(head, "DriverValveTLDisconnect", "Set", 1)
-        inp(head, "Pneumatic", "BrakeSet", 2)
-        inp(head, "ALS", "Set", 1)
-        inp(head, "ARS", "Set", 1)
-        inp(head, "VUD1", "Set", 1)
-        inp(head, "BPSNon", "Set", 1)   -- converter (БПСН)
-        inp(head, "VMK", "Set", 1)      -- motor-compressor (МК)
-    end)
-    -- ARS just switched on rings and arms the EPK: acknowledge with КВТ, as a
-    -- driver does, or the EPK trips a few seconds later
-    timer.Simple(0.8, function() if IsValid(head) then inp(head, "KVT", "Set", 1) end end)
-    timer.Simple(2.3, function() if IsValid(head) then inp(head, "KVT", "Set", 0) end end)
+    return seq(head, {
+        { 0.2, 0.4, function() if head.OnButtonPress and (head.KVWrenchMode or 0) == 0 then pcall(head.OnButtonPress, head, "KVWrenchKV") end
+                               inp(head, "KV", "ControllerSet", 0) end },
+        { 0.7, 1.1, function() inp(head, "KV", "ReverserSet", 1) end },
+        { 0.6, 1.0, function() inp(head, "DriverValveDisconnect", "Set", 1) end },
+        { 0.3, 0.5, function() inp(head, "DriverValveBLDisconnect", "Set", 1) end },
+        { 0.3, 0.5, function() inp(head, "DriverValveTLDisconnect", "Set", 1) end },
+        { 0.5, 0.8, function() inp(head, "Pneumatic", "BrakeSet", 2) end },
+        { 0.6, 1.0, function() inp(head, "BPSNon", "Set", 1) end },   -- converter (БПСН)
+        { 0.4, 0.7, function() inp(head, "VMK", "Set", 1) end },      -- motor-compressor (МК)
+        { 0.6, 1.0, function() inp(head, "ALS", "Set", 1) end },
+        { 0.4, 0.7, function() inp(head, "ARS", "Set", 1) end },
+        -- ARS just switched on rings and arms the EPK: acknowledge with КВТ, as a
+        -- driver does, or the EPK trips a few seconds later
+        { 0.5, 0.9, function() inp(head, "KVT", "Set", 1) end },
+        { 1.2, 1.8, function() inp(head, "KVT", "Set", 0) end },
+        { 0.4, 0.7, function() inp(head, "VUD1", "Set", 1) end },
+    })
 end
 
 -- Controller position: -3 T2, -2 T1A, -1 T1, 0, 1 X1, 2 X2, 3 X3.
@@ -148,14 +162,19 @@ local function setKV(bot, pos, urgent)
     if pos > 0 and bot.lkvd then pos = 0; urgent = true; bot.wantTraction = now end
     if pos ~= 0 and bot.pneuOn then pneu(bot, 0) end   -- electric brake / traction: valve to the running position
     if bot.kv == pos then
+        bot.kvMoving = nil
         if now - (bot.kvSent or 0) > 2 then inp(bot.head, "KV", "ControllerSet", pos); bot.kvSent = now end
         return
     end
-    if not urgent and now - (bot.kvT or 0) < KV_MIN_HOLD then return end
-    -- traction <-> brake: through 0 (the circuit has to come apart first)
-    if bot.kv and pos ~= 0 and bot.kv ~= 0 and (pos > 0) ~= (bot.kv > 0) then pos = 0 end
-    inp(bot.head, "KV", "ControllerSet", pos)
-    bot.kv, bot.kvT, bot.kvSent = pos, now, now
+    if not bot.kvMoving and not urgent and now - (bot.kvT or 0) < KV_MIN_HOLD then return end
+    if now < (bot.kvNext or 0) then return end
+    -- one notch at a time, as a hand moves it (and through 0 between traction
+    -- and brake by itself)
+    local nxt = bot.kv and (bot.kv + (pos > bot.kv and 1 or -1)) or pos
+    inp(bot.head, "KV", "ControllerSet", nxt)
+    bot.kv, bot.kvT, bot.kvSent = nxt, now, now
+    bot.kvMoving = nxt ~= pos or nil
+    bot.kvNext = now + (urgent and rnd(0.1, 0.16) or rnd(0.22, 0.4))
 end
 
 -- Pneumatic brake with the driver's valve: 0 release (position 2), 1..3 light..firm.
@@ -362,8 +381,8 @@ local function arsGuard(bot, st)
     -- КВТ keeps the ARS relay РВВ open, so ЛКВД cannot reset and ARS goes on
     -- braking (seen in game: from 70 down to 34 with ЛКВД lit). At a stand КТ is
     -- the holding brake: nothing to acknowledge.
-    if kt and not st.stopped then bot.ktAck = bot.ktAck or CurTime() else bot.ktAck = nil end
-    local wantKVT = bot.ktAck ~= nil and CurTime() - bot.ktAck < 1.5
+    if kt and not st.stopped then bot.ktAck = bot.ktAck or (CurTime() + rnd(0.4, 0.9)) else bot.ktAck = nil end
+    local wantKVT = bot.ktAck ~= nil and CurTime() >= bot.ktAck and CurTime() - bot.ktAck < rnd(1.2, 1.6)
     -- ARS overspeed (ЛКВД lit and faster than the code): ARS brakes itself (КТ);
     -- the driver puts the handle to 0 and acknowledges with КВТ, or the EPK trips.
     -- Under the code with ЛКВД still lit: controller to 0 resets it (КРО).
@@ -380,7 +399,8 @@ local function arsGuard(bot, st)
         local mustStop = lim == 0 or rd ~= nil
         setKV(bot, mustStop and -3 or 0, true)
 
-        if CurTime() - bot.overT > 0.6 and not bot.kvtOn then inp(head, "KVT", "Set", 1); bot.kvtOn = true end
+        bot.overDelay = bot.overDelay or rnd(0.45, 0.9)
+        if CurTime() - bot.overT > bot.overDelay and not bot.kvtOn then inp(head, "KVT", "Set", 1); bot.kvtOn = true end
         return true
     elseif bot.overT then
         bot.overT = nil
@@ -506,7 +526,9 @@ local function doors(bot, st, p)
     if p.platform.siding or p.platform.depot then return true end   -- nobody gets on or off there
     local now = Line.Now()
     local closeAt = p.dep and (p.dep - CLOSE_AHEAD) or math.huge
+    if not st.stopped then bot.stopT = nil elseif not bot.stopT then bot.stopT, bot.openDelay = CurTime(), rnd(1.0, 2.5) end
     if not bot.doorsState and not st.stopped then return false end   -- never on the move
+    if not bot.doorsState and CurTime() - bot.stopT < bot.openDelay then return false end
     if not bot.doorsState and now < closeAt then
         local left = platformOnCabLeft(head, p.platform)
         if left == nil then bot.doorsState = "skip" return true end
@@ -514,7 +536,7 @@ local function doors(bot, st, p)
         local _, which = platformOnCabLeft(head, p.platform)
         DR.Log(bot, Format("doors: open %s at %s (platform %s)", left and "LEFT (KDL)" or "RIGHT (KDP)", tostring(p.platform.title), tostring(which)))
         -- the button handler checks VUD1 on this side: give the switch time to come back
-        timer.Simple(0.6, function() if IsValid(head) then press(head, left and "KDL" or "KDP", 0.6) end end)
+        timer.Simple(rnd(0.6, 1.1), function() if IsValid(head) then press(head, left and "KDL" or "KDP", rnd(0.4, 0.8)) end end)
         bot.doorsState, bot.doorsT = "opening", CurTime()
         return false
     end
@@ -730,7 +752,10 @@ local function tick(bot)
             say(bot.cid, "Машинист: выключил освещение салона (поезд идёт в тупик).")
             DR.Log(bot, "saloon lights off before the dead end")
         end
-        if not bot.leaving and ready and Line.Now() >= p.dep and DR.ArsLimit(head) ~= 0
+        -- a moment between "all set" and the handle (doors shut, signal open)
+        local go = ready and Line.Now() >= p.dep and DR.ArsLimit(head) ~= 0
+        if not go then bot.goT = nil elseif not bot.goT then bot.goT = CurTime() + rnd(1.5, 3.0) end
+        if not bot.leaving and go and CurTime() >= bot.goT
             and not redSignalAhead(st, 150) then
             bot.leaving = CurTime()
         end
@@ -767,21 +792,17 @@ end
 -- Shut the cab down as a driver leaving it: train braked on the line (lap),
 -- disconnect valves closed, handle 0, reverser 0, key out, ALS / ARS off
 local function shutCab(head)
-    inp(head, "KV", "ControllerSet", 0)
-    timer.Simple(0.3, function()
-        if not IsValid(head) then return end
-        inp(head, "KV", "ReverserSet", 0)
-        inp(head, "DriverValveDisconnect", "Set", 0)
-        inp(head, "DriverValveBLDisconnect", "Set", 0)
-        inp(head, "DriverValveTLDisconnect", "Set", 0)
-        inp(head, "ARS", "Set", 0)
-        inp(head, "ALS", "Set", 0)
-        inp(head, "PB", "Set", 0)
-        inp(head, "KVT", "Set", 0)
-        timer.Simple(0.3, function()
-            if IsValid(head) and head.OnButtonPress then pcall(head.OnButtonPress, head, "KVWrenchNone") end
-        end)
-    end)
+    return seq(head, {
+        { 0.2, 0.4, function() inp(head, "KV", "ControllerSet", 0) end },
+        { 0.6, 1.0, function() inp(head, "KV", "ReverserSet", 0) end },
+        { 0.6, 1.0, function() inp(head, "ARS", "Set", 0) end },
+        { 0.3, 0.6, function() inp(head, "ALS", "Set", 0) end },
+        { 0.2, 0.4, function() inp(head, "PB", "Set", 0); inp(head, "KVT", "Set", 0) end },
+        { 0.6, 1.0, function() inp(head, "DriverValveDisconnect", "Set", 0) end },
+        { 0.3, 0.5, function() inp(head, "DriverValveBLDisconnect", "Set", 0) end },
+        { 0.3, 0.5, function() inp(head, "DriverValveTLDisconnect", "Set", 0) end },
+        { 0.6, 1.0, function() if head.OnButtonPress then pcall(head.OnButtonPress, head, "KVWrenchNone") end end },
+    })
 end
 
 -- Returns true while it is turning the train (keeps the tick)
@@ -793,9 +814,11 @@ function DR.TurnBack(bot, c, st, p)
     if not t then
         if not st.stopped or st.doors.left or st.doors.right then return true end
         bot.turn = { step = "brake", t = CurTime(), at = Line.GetMemory(c).arrived }
-        inp(head, "BPSNon", "Set", 0)
-        inp(head, "VMK", "Set", 0)
-        inp(head, "L_1", "Set", 0)
+        seq(head, {
+            { 1.0, 2.0, function() inp(head, "L_1", "Set", 0) end },
+            { 0.5, 0.9, function() inp(head, "VMK", "Set", 0) end },
+            { 0.4, 0.8, function() inp(head, "BPSNon", "Set", 0) end },
+        })
         bot.lightsOff = true
         DR.Log(bot, "turnback: БПСН and МК off")
         say(bot.cid, Format("Машинист: на %s, меняю кабину.", p.platform and p.platform.title or "конечной"))
@@ -810,8 +833,7 @@ function DR.TurnBack(bot, c, st, p)
         local tm = head.Pneumatic and head.Pneumatic.BrakeLinePressure or 5
         if tm <= PN_TARGET[3] + 0.15 or now - t.t > 12 then
             if head:GetNW2Int("Crane", 1) ~= 2 then inp(head, "Pneumatic", "BrakeSet", 3) end
-            shutCab(head)
-            t.step, t.t = "walk", now
+            t.step, t.t = "walk", now + shutCab(head)   -- the walk starts once the cab is shut
             DR.Log(bot, Format("turnback: cab shut (line %.1f), walking %d s to wagon %d", tm, cvWalk:GetInt(), other:EntIndex()))
         end
         return true
@@ -829,8 +851,7 @@ function DR.TurnBack(bot, c, st, p)
         bot.tmCharged, bot.lkvd, bot.kvtOn, bot.vbdTried, bot.emerg = true, false, false, nil, nil
         bot.turnedAt, bot.turn = t.at, nil
         timer.Simple(0.6, function() if IsValid(other) then inp(other, "L_1", "Set", 0) end end)   -- dark until it leaves
-        bot.startAt = CurTime() + 1.5
-        prepare(other)
+        bot.startAt = CurTime() + prepare(other) + rnd(0.5, 1.2)
         say(bot.cid, "Машинист: принял кабину, готовлюсь к отправлению.")
         DR.Log(bot, "turnback: took the cab of wagon " .. other:EntIndex())
         return true
@@ -850,10 +871,9 @@ function DR.Start(head)
     bot.startedAt, bot.startArrived = nil, nil
     bot.tmCharged, bot.chargeSaid, bot.vbdTried = nil, nil, nil
     bot.turn, bot.turnedAt = nil, nil
-    bot.startAt = CurTime() + 1.5   -- prepare() needs the controller in 0 to set the reverser
     DR.Bots[head] = bot
     head.DispatcherBot = true
-    prepare(head)
+    bot.startAt = CurTime() + prepare(head) + rnd(0.5, 1.2)   -- drives once the cab is ready
     return true
 end
 
