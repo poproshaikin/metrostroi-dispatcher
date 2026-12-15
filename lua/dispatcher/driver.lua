@@ -62,7 +62,7 @@ local function stateLine(bot)
     end
     local rel = {}
     for _, k in ipairs({ "BSM_SIR1", "BSM_SIR2", "BSM_SIR3", "BSM_SIR4", "BSM_SIR5", "BSM_BR1", "BSM_BR2", "BSM_RNT",
-                         "BSM_SR1", "BSM_RVV", "BSM_KSR1", "BUM_RUVD", "BSM_KRO", "BSM_KRH", "PB", "KVT", "BIS_R1", "BIS_R2", "BIS_R3", "BIS_R4", "BIS_R5", "BIS_R6", "BIS_R7", "BIS_R8", "BIS_R10" }) do
+                         "BSM_SR1", "BSM_RVV", "BSM_KSR1", "BUM_RUVD", "BSM_KRO", "BSM_KRH", "PB", "KVT", "UAVA", "UAVAC", "BIS_R0", "BIS_R1", "BIS_R2", "BIS_R3", "BIS_R4", "BIS_R5", "BIS_R6", "BIS_R7", "BIS_R8", "BIS_R10" }) do
         local r = h[k]
         if istable(r) and (r.Value or 0) > 0.5 then rel[#rel + 1] = k:gsub("^BSM_", ""):gsub("^BUM_", "") end
     end
@@ -140,7 +140,7 @@ local function setKV(bot, pos, urgent)
     local now = CurTime()
     -- ЛКВД lit: ARS has cut the traction; it comes back only after the controller
     -- has been in 0 (relay КРО) with the speed under the code. No traction till then.
-    if pos > 0 and bot.lkvd then pos = 0; urgent = true end
+    if pos > 0 and bot.lkvd then pos = 0; urgent = true; bot.wantTraction = now end
     if bot.kv == pos then
         if now - (bot.kvSent or 0) > 2 then inp(bot.head, "KV", "ControllerSet", pos); bot.kvSent = now end
         return
@@ -321,6 +321,35 @@ local function arsGuard(bot, st)
         setKV(bot, 0, true)
         DR.Log(bot, "ARS overspeed cleared")
     end
+    -- autostop tripped (passed a closed signal): the УАВА contact is open, the
+    -- traction circuit broken; the emergency valve empties the line as well
+    local autostop = istable(head.UAVAC) and (head.UAVAC.Value or 1) < 0.5
+    if autostop and not bot.emerg then
+        bot.emerg = { autostop = true }
+        say(bot.cid, "Машинист: сработал автостоп, восстанавливаю.")
+        DR.Log(bot, "autostop tripped (UAVAC open)")
+    end
+    -- ЛКВД lit at a stand and it does not go out with the handle in 0 (seen on
+    -- an up-grade at Заря): КВТ, then an ARS restart — what a driver does
+    if st.stopped and bot.lkvd and not bot.emerg and bot.wantTraction and CurTime() - bot.wantTraction < 1 then
+        bot.lkvdStuck = bot.lkvdStuck or CurTime()
+        local t = CurTime() - bot.lkvdStuck
+        if t > 6 and t < 7.5 then wantKVT = true end
+        if t > 15 and not bot.arsRestart then
+            bot.arsRestart = CurTime()
+            inp(head, "ARS", "Set", 0)
+            DR.Log(bot, "ЛКВД stuck at a stand: ARS restart")
+            say(bot.cid, "Машинист: ЛКВД не гаснет, перезапускаю АРС.")
+        end
+    else
+        bot.lkvdStuck = nil
+    end
+    if bot.arsRestart then
+        local t = CurTime() - bot.arsRestart
+        if t > 3 and t < 4.5 then inp(head, "ARS", "Set", 1); wantKVT = true end
+        if t >= 4.5 and t < 5.5 then wantKVT = true end
+        if t >= 5.5 then bot.arsRestart, bot.lkvdStuck = nil, nil end
+    end
     if tm and tm < 2.8 then
         if not bot.emerg then
             bot.emerg = {}
@@ -339,6 +368,11 @@ local function arsGuard(bot, st)
         if e.step == "stop" and st.stopped then
             inp(head, "EPK", "Set", 0)
             inp(head, "ARS", "Set", 0)
+            if istable(head.UAVA) and (e.autostop or (head.UAVAC and (head.UAVAC.Value or 1) < 0.5)) then
+                e.autostop = true
+                inp(head, "UAVA", "Set", 1)   -- the УАВА lever on (allowed with the line empty)
+                say(bot.cid, "Машинист: включил УАВА.")
+            end
             e.step, e.t = "arsoff", now
             DR.Log(bot, "recovery: EPK valve closed, ARS off")
             say(bot.cid, "Машинист: закрыл разобщительный кран ЭПК, выключил АРС на 5 с.")
@@ -350,6 +384,11 @@ local function arsGuard(bot, st)
             say(bot.cid, "Машинист: включил АРС, нажал КВТ, заряжаю магистраль.")
         elseif e.step == "arson" and now - e.t > 1.5 then
             inp(head, "KVT", "Set", 0); bot.kvtOn = false
+            if e.autostop and istable(head.UAVAContact) and (head.UAVAC and (head.UAVAC.Value or 1) < 0.5) then
+                -- reset the autostop contact
+                inp(head, "UAVAContact", "Set", 1)
+                timer.Simple(0.5, function() if IsValid(head) then inp(head, "UAVAContact", "Set", 0) end end)
+            end
             if tm and tm >= 4.6 then
                 inp(head, "EPK", "Set", 1)
                 e.step, e.t = "check", now
@@ -357,9 +396,10 @@ local function arsGuard(bot, st)
                 say(bot.cid, Format("Машинист: магистраль %.1f, открыл кран ЭПК.", tm))
             end
         elseif e.step == "check" and now - e.t > 4 then
-            if tm and tm >= 4.6 then
+            if tm and tm >= 4.6 and not (head.UAVAC and (head.UAVAC.Value or 1) < 0.5) then
                 bot.emerg = nil
-                say(bot.cid, "Машинист: ЭПК восстановлен, продолжаю.")
+                if e.autostop and istable(head.UAVA) then inp(head, "UAVA", "Set", 0) end   -- УАВА back off
+                say(bot.cid, "Машинист: восстановил, продолжаю.")
                 DR.Log(bot, "recovered")
                 return false
             end
@@ -483,17 +523,18 @@ local function run(bot, st, p)
         bot.braking = nil
         return
     end
-    if d and v < 1 and d >= STOP_OK and d < 60 then
-        -- stopped short (the electric brake fades at low speed): creep up
+    if d and v < 1 and d >= STOP_OK then
+        -- stopped short (the electric brake fades at low speed; an up-grade):
+        -- close: creep up on X1; far (stood 108 m short at Заря holding T1):
+        -- drive on normally
         bot.braking = nil
-        setKV(bot, 1)
-        return
+        if d < 60 then setKV(bot, 1) return end
     end
     if d and (bot.braking or areq >= DECEL * 0.95) then
         bot.braking = true
         -- (seen in game: at 17 km/h 40 m out it kept T1 and ran 8 m past the mark —
         -- the electric brake is weak at low speed, so firmer the closer it gets)
-        local level = areq < 0.2 and v > 6 and 0 or areq < 0.38 and -1 or areq < 0.6 and -2 or -3
+        local level = areq < 0.2 and (v > 6 or d > 15) and 0 or areq < 0.38 and -1 or areq < 0.6 and -2 or -3
         if v < 5 and d < STOP_OK + 1 then level = -3 end
         setKV(bot, level, level <= -2)
         return
@@ -524,7 +565,7 @@ local function tick(bot)
 
     -- vigilance pedal: held or not (dispatcher_bot_pb), applied live
     local pb = cvPB:GetInt()
-    if bot.pbSent ~= pb then inp(head, "PB", "Set", pb); bot.pbSent = pb end
+    if bot.pbSent ~= pb or CurTime() - (bot.pbT or 0) > 2 then inp(head, "PB", "Set", pb); bot.pbSent, bot.pbT = pb, CurTime() end
 
     local p = plan(bot, c, st)
     bot.st, bot.p = st, p
