@@ -137,7 +137,10 @@ hook.Add("Dispatcher_ShiftDone", "Dispatcher_Comms", function(cid, a)
     Comms.Say(cid, Format("Смена окончена. Рейсов: %d, прибытий по графику: %d из %d, пропущено остановок: %d%s.",
         #a.trips, onTime, total, missed, nv > 0 and Format(", нарушений: %d", nv) or ""))
     for _, v in ipairs(a.violations or {}) do Comms.Say(cid, "  • " .. v) end
+    -- the client counts finished shifts and asks for a rating once (after the second)
+    net.Start("Dispatcher_ShiftDone") net.Send(recipients(cid))
 end)
+util.AddNetworkString("Dispatcher_ShiftDone")
 
 -- Help
 local HELP = {
@@ -172,6 +175,7 @@ local HELP = {
     "  !вывод — сценарий: впереди неисправный поезд (уже стоящий или поставленный сейчас), сцепиться и вывести в депо по плану ДЦХ; !вывод 10 — поломка случится в ближайшие минуты; !вывод отмена",
     "  !экспорт — сохранить всю разметку карты в файл (для другого сервера или аддона, админ)",
     "  !новое — что нового в этой версии ДЦХ",
+    "  !оценить — страница ДЦХ в Мастерской Steam; !баг — сообщить об ошибке",
     "  !помощь — эта справка",
     "Наряд берётся, стоя у платформы (или на канаве) на месте машиниста. Время — по станционным часам.",
 }
@@ -259,6 +263,15 @@ hook.Add("PlayerSay", "Dispatcher_ChatCommands", function(ply, text)
     end
     if first == "!панель" or first == "!panel" then
         ply:ConCommand("dispatcher_panel")          -- client-side window
+        return ""
+    end
+    -- Workshop page / bug thread in the Steam overlay (client side, work with the dispatcher off too)
+    if first == "!оценить" or first == "!rate" or first == "!мастерская" or first == "!workshop" then
+        ply:ConCommand("dispatcher_workshop")
+        return ""
+    end
+    if first == "!баг" or first == "!bug" or first == "!ошибка" then
+        ply:ConCommand("dispatcher_bugs")
         return ""
     end
     local cmd = CHAT[first]

@@ -1,10 +1,13 @@
-[h1]ДЦХ-бот — автодиспетчер для Metrostroi (бета)[/h1]
+[h1]ДЦХ — автодиспетчер и машинист-бот для Metrostroi (бета)[/h1]
 
-Поездной диспетчер-бот, который работает сам: выдаёт наряд, ведёт по графику, сам готовит маршруты, даёт приказы и разбирает смену. Живой диспетчер не нужен — играть можно и в одиночку.
+Одиночный Metrostroi с живой линией: диспетчер сам выдаёт наряд, готовит маршруты и даёт приказы, а машинист-бот может вести 81-717 вместо вас. Сядьте в кабину и напишите [b]!рейс[/b].
+[i]Solo Metrostroi with a living line: an AI dispatcher sets routes, timetables and orders, and an AI driver bot can drive the 81-717. Interface in Russian — English details below.[/i]
 
 [i]Не путать с аддоном Metrostroi Dispatcher (Alexell): тот даёт инструменты живому игроку-диспетчеру на сервере, а ДЦХ-бот всё делает сам.[/i]
 
-[b]⚠ Бета. Проверено только на карте Chapaevskaya Line (gm_metro_chapaevskaya_line_redux).[/b] На других картах аддон загрузится, но может вести себя непредсказуемо: ставить не те маршруты, не находить тупики и депо. Используйте на свой риск. Выключить целиком: [b]!диспетчер выкл[/b].
+[b]Карта: [url=https://steamcommunity.com/sharedfiles/filedetails/?id=2944509317]Chapaevskaya Line redux[/url] — полная поддержка.[/b] Другие карты — в работе: на них диспетчер по умолчанию молчит, ничего не трогает и пишет об этом одну строку в чат. Попробовать на свой риск: [b]!диспетчер вкл[/b] (запоминается только для этой карты).
+
+[b]Не работает или что-то странное?[/b] Напишите в [url=https://steamcommunity.com/workshop/filedetails/discussion/3848305404/563676326119226290/]Баг-репорты[/url] (в игре — [b]!баг[/b]): чиню быстро.
 
 [h2]Что умеет[/h2]
 [list]
@@ -32,23 +35,23 @@
 
 [h2]Для администраторов[/h2]
 [list]
-[*][b]!диспетчер [вкл|выкл][/b] — включить или выключить диспетчер целиком (суперадмин). Выключенный снимает наряды и маршруты и ничего не трогает.
+[*][b]!диспетчер [вкл|выкл][/b] — включить или выключить диспетчер (суперадмин). На поддерживаемой карте — целиком, на остальных — только для этой карты. Выключенный снимает наряды и маршруты и ничего не трогает.
 [*]Разметка карты (суперадмин): [b]!тупик[/b], [b]!съезд[/b], [b]!канава[/b], [b]!выезд[/b], [b]!заезд[/b], [b]!знак[/b], затем [b]!экспорт[/b] — файл конфига карты.
 [*]Настройки (консоль сервера): dispatcher_enabled, dispatcher_autoroutes, dispatcher_station_auto, dispatcher_dwell, dispatcher_turnover, dispatcher_unload, dispatcher_cabchange, dispatcher_tolerance, dispatcher_orders_chance.
 [*]На Chapaevskaya Line диспетчер на время работы выключает встроенный автооборот станций (иначе они спорят за стрелки). Вернуть: [b]dispatcher_station_auto 1[/b].
 [/list]
 
-Нужен Metrostroi Subway Simulator. Сообщайте об ошибках в комментариях: что делали, сообщения ДЦХ и ошибку из консоли (~), если была.
+Нужен Metrostroi Subway Simulator. Об ошибках — в [url=https://steamcommunity.com/workshop/filedetails/discussion/3848305404/563676326119226290/]Баг-репорты[/url]: карта, что делали, сообщения ДЦХ и ошибка из консоли (~), если была. Пригодился — оцените в Мастерской ([b]!оценить[/b]), так его найдут другие.
 
 -----
 
-[h1]DCX bot — automatic dispatcher for Metrostroi (beta)[/h1]
+[h1]DCX — AI dispatcher and driver bot for Metrostroi (beta)[/h1]
 
-A train dispatcher bot that works by itself: gives you a timetable, sets the routes, issues orders and reviews your shift. No human dispatcher needed, works in single player.
+A train dispatcher that works by itself: gives you a timetable, sets the routes, issues orders and reviews your shift. No human dispatcher needed: play solo. An optional driver bot can drive the 81-717 for you.
 
 [i]Not the same as the Metrostroi Dispatcher addon by Alexell (tools for a human dispatcher on a server).[/i]
 
-[b]⚠ Beta. Tested only on Chapaevskaya Line (gm_metro_chapaevskaya_line_redux).[/b] On other maps it loads but may behave unpredictably (wrong routes, turnbacks or depot not found). Use at your own risk. Turn it off completely: [b]!диспетчер выкл[/b] (or dispatcher_enabled 0).
+[b]Map: [url=https://steamcommunity.com/sharedfiles/filedetails/?id=2944509317]Chapaevskaya Line redux[/url] — fully supported.[/b] More maps are in the works: on them the dispatcher stays quiet by default. Try it anyway at your own risk: [b]!диспетчер вкл[/b] (remembered for that map only). Bugs: [url=https://steamcommunity.com/workshop/filedetails/discussion/3848305404/563676326119226290/]Bug reports[/url] ([b]!баг[/b] in game).
 
 [h2]Features[/h2]
 [list]
@@ -56,7 +59,7 @@ A train dispatcher bot that works by itself: gives you a timetable, sets the rou
 [*][b]Schedule[/b] on the station clocks: arrivals and departures, late / early, stopping accuracy.
 [*][b]Automatic routes[/b]: plans the chain of signals to the next stop, throws and holds the switches for your train.
 [*][b]Orders[/b]: turnback, run through, hold, speed restriction (confirm with [b]!понял[/b]).
-[*][b]Calling-on permission[/b] ([b]!пс[/b]) only with y reason, 20 km/h watched.
+[*][b]Calling-on permission[/b] ([b]!пс[/b]) only with a reason, 20 km/h watched.
 [*][b]Broken train rescue scenario[/b] ([b]!вывод[/b]).
 [*][b]HUD[/b]: corner window and the [b]!панель[/b] window (timetable, messages, route).
 [*]Sandbox: nothing is blocked, violations are only counted.

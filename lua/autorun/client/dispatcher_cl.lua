@@ -83,3 +83,21 @@ net.Receive("Dispatcher_News", function()
     for _, line in ipairs(lines) do chat.AddText(Color(120, 200, 255), "[ДЦХ] ", color_white, line) end
     chat.AddText(Color(120, 200, 255), "[ДЦХ] ", color_white, "Показать ещё раз: !новое")
 end)
+
+-- Workshop page and the bug-report thread (!оценить, !баг)
+local WORKSHOP = "https://steamcommunity.com/sharedfiles/filedetails/?id=3848305404"
+local BUGS = "https://steamcommunity.com/workshop/filedetails/discussion/3848305404/563676326119226290/"
+concommand.Add("dispatcher_workshop", function() gui.OpenURL(WORKSHOP) end)
+concommand.Add("dispatcher_bugs", function() gui.OpenURL(BUGS) end)
+
+-- After the second finished shift, once per player: where to rate and report bugs
+net.Receive("Dispatcher_ShiftDone", function()
+    local n = cookie.GetNumber("dispatcher_shifts", 0) + 1
+    cookie.Set("dispatcher_shifts", tostring(n))
+    if n < 2 or cookie.GetString("dispatcher_rate_asked", "") ~= "" then return end
+    cookie.Set("dispatcher_rate_asked", "1")
+    timer.Simple(8, function()
+        chat.AddText(Color(120, 200, 255), "[ДЦХ] ", color_white,
+            "Если ДЦХ пригодился — оценка в Мастерской помогает другим его найти: !оценить. Нашли ошибку — !баг.")
+    end)
+end)

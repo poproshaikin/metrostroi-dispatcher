@@ -2,6 +2,7 @@
 # Publish the committed state of this repo to the Steam Workshop (like a push).
 #   tools/publish.sh            update the Workshop item with HEAD
 #   tools/publish.sh --dry-run  build the .gma and show the change notes, do not upload
+#   tools/publish.sh --icon     also replace the Workshop icon with workshop/icon.jpg (512x512 JPEG)
 # Needs: Steam running and logged in as the item's owner; Garry's Mod installed.
 # After a successful upload HEAD is tagged workshop-<UTC date-time>; the change
 # notes are the commit subjects since the previous workshop-* tag.
@@ -10,7 +11,14 @@ set -euo pipefail
 ITEM_ID=3848305404
 GMOD_BIN="${GMOD_BIN:-D:/Steam/steamapps/common/GarrysMod/bin}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-DRY=0; [ "${1:-}" = "--dry-run" ] && DRY=1
+DRY=0; ICON=()
+for arg in "$@"; do
+    case "$arg" in
+        --dry-run) DRY=1 ;;
+        --icon) ICON=(-icon "$REPO/workshop/icon.jpg") ;;
+        *) echo "Unknown option: $arg" >&2; exit 2 ;;
+    esac
+done
 
 cd "$REPO"
 if [ -n "$(git status --porcelain -- lua addon.json)" ]; then
@@ -52,7 +60,7 @@ echo "$CHANGES"
 echo "----------------------"
 if [ $DRY = 1 ]; then echo "Dry run: not uploaded."; exit 0; fi
 
-"$GMOD_BIN/gmpublish.exe" update -addon "$GMA" -id "$ITEM_ID" -changes "$CHANGES"
+"$GMOD_BIN/gmpublish.exe" update -addon "$GMA" -id "$ITEM_ID" "${ICON[@]}" -changes "$CHANGES"
 TAG="workshop-$(date -u +%Y%m%d-%H%M)"
 git tag "$TAG"
 echo "Published $(git rev-parse --short HEAD) as $TAG. Push the tag: git push origin $TAG"

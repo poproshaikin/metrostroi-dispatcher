@@ -48,6 +48,9 @@ local function load()
     -- Optional per-map config: lua/dispatcher/maps/<mapname>.lua returns a table
     local mapFile = "dispatcher/maps/" .. game.GetMap():lower() .. ".lua"
     Dispatcher.MapConfig = file.Exists(mapFile, "LUA") and include(mapFile) or {}
+    -- Only maps whose config says supported = true run the dispatcher by default;
+    -- on the others it stays quiet until someone turns it on for that map.
+    Dispatcher.MapSupported = Dispatcher.MapConfig.supported == true
 
     -- Everything the modules register (hooks / timers named "Dispatcher*",
     -- console commands "dispatcher_*") runs only while the dispatcher is on
@@ -74,8 +77,9 @@ local function load()
             local inner = f
             f = function(ply, ...)
                 if Dispatcher.IsOn() then return inner(ply, ...) end
-                local msg = "[ДЦХ] Диспетчер выключен (!диспетчер вкл — включить, суперадмин)."
-                if IsValid(ply) then ply:ChatPrint(msg) else print(msg) end
+                local msg = Dispatcher.Supported() and "[ДЦХ] Диспетчер выключен (!диспетчер вкл — включить, суперадмин)."
+                    or Dispatcher.UNSUPPORTED
+                Dispatcher.Chat(ply, msg)
             end
         end
         return ccAdd(name, f, ...)
@@ -106,14 +110,15 @@ end
 --------------------------------------------------------------------------------
 -- On / off: dispatcher_enabled, or !диспетчер [вкл|выкл] (superadmin)
 --------------------------------------------------------------------------------
-Dispatcher.VERSION = "0.10.3-beta"
+Dispatcher.VERSION = "0.11.0-beta"
 
 -- "What's new": told once per version to every player (the client remembers the
 -- last version it was shown). Rewrite the lines for EVERY release: tools/publish.sh
 -- refuses to upload while they are the same as in the previous upload.
 Dispatcher.NEWS = {
-    "Машинист-бот (!бот в кабине 81-717) теперь встаёт точно у знака: на малой скорости тормозит как машинист — Т1 и краном, УППС больше не даёт ОЧ у платформы.",
-    "Ещё: сам возвращает сработавшее РП, при опоздании всё равно открывает двери, перед тупиком гасит свет в салоне. Все команды: !помощь",
+    "На картах без поддержки диспетчер теперь молчит и ничего не трогает. Попробовать на свой риск: !диспетчер вкл (только для этой карты).",
+    "Машинист-бот плавнее: тяга по позициям с паузами (не выбивает РП), торможение к знаку по реальному замедлению, сам гасит ЛКВД.",
+    "Новые команды: !баг — сообщить об ошибке, !оценить — страница ДЦХ в Мастерской. Все команды: !помощь",
 }
 util.AddNetworkString("Dispatcher_News")
 hook.Add("PlayerInitialSpawn", "Dispatcher_News", function(ply)
@@ -127,7 +132,31 @@ hook.Add("PlayerInitialSpawn", "Dispatcher_News", function(ply)
     end)
 end)
 local cvEnabled = CreateConVar("dispatcher_enabled", "1", FCVAR_ARCHIVE, "Dispatcher on (1) / off (0)")
-function Dispatcher.IsOn() return cvEnabled:GetBool() end
+
+-- Maps without a supported config: turned on per map (!диспетчер вкл there),
+-- remembered in data/dispatcher/maps_on.txt. dispatcher_enabled stays the master switch.
+local OPTIN_FILE = "dispatcher/maps_on.txt"
+local optIn = util.JSONToTable(file.Read(OPTIN_FILE, "DATA") or "") or {}
+local function mapName() return game.GetMap():lower() end
+function Dispatcher.Supported() return Dispatcher.MapSupported or optIn[mapName()] == true end
+function Dispatcher.IsOn() return cvEnabled:GetBool() and Dispatcher.Supported() end
+Dispatcher.UNSUPPORTED = "[ДЦХ] Эта карта не поддерживается, диспетчер на ней молчит. "
+    .. "!диспетчер вкл — попробовать на свой риск (маршруты, тупики и депо могут не найтись)."
+
+local function setOptIn(on)
+    optIn[mapName()] = on or nil
+    file.CreateDir("dispatcher")
+    file.Write(OPTIN_FILE, util.TableToJSON(optIn, true))
+end
+
+-- On an unsupported map: say once per player why the dispatcher is quiet
+hook.Add("PlayerInitialSpawn", "Dispatcher_Unsupported", function(ply)
+    timer.Simple(20, function()
+        if not IsValid(ply) or not Metrostroi or Dispatcher.Supported() or not cvEnabled:GetBool() then return end
+        if #ents.FindByClass("gmod_track_signal") == 0 then return end   -- not a metro map at all
+        Dispatcher.Chat(ply, Dispatcher.UNSUPPORTED)
+    end)
+end)
 
 -- Turning off: nothing of it stays in the way — timetables, orders, scenarios,
 -- switch holds and invitations are dropped, the map gets its own automation back.
@@ -144,13 +173,21 @@ local function wentOff()
     end
 end
 
-cvars.AddChangeCallback("dispatcher_enabled", function(_, _, new)
-    local on = tobool(new)
+-- After the switch or this map's opt-in changed: tidy up, tell everyone
+local function changed(wasOn)
+    local on = Dispatcher.IsOn()
+    if on == wasOn then return end
     if not on then wentOff() end
     if Dispatcher.Routes and Dispatcher.Routes.ApplyStationAuto then Dispatcher.Routes.ApplyStationAuto() end
     for _, p in ipairs(player.GetHumans()) do
-        p:ChatPrint(on and "[ДЦХ] Диспетчер включён." or "[ДЦХ] Диспетчер выключен: наряды и маршруты сняты, автоматика станций — у карты.")
+        Dispatcher.Chat(p, on and (Dispatcher.MapSupported and "[ДЦХ] Диспетчер включён."
+                or "[ДЦХ] Диспетчер включён на этой карте. Она не проверена: если что-то пошло не так — !диспетчер выкл и !баг.")
+            or "[ДЦХ] Диспетчер выключен: наряды и маршруты сняты, автоматика станций — у карты.")
     end
+end
+
+cvars.AddChangeCallback("dispatcher_enabled", function(_, old, new)
+    changed(tobool(old) and Dispatcher.Supported())
 end, "Dispatcher_Enabled")
 
 concommand.Add("dispatcher_toggle", function(ply, _, args)
@@ -162,6 +199,19 @@ concommand.Add("dispatcher_toggle", function(ply, _, args)
     if a == "вкл" or a == "on" or a == "1" then on = true
     elseif a == "выкл" or a == "off" or a == "0" then on = false
     else on = not Dispatcher.IsOn() end
+    if on == Dispatcher.IsOn() then
+        local msg = on and "[ДЦХ] Диспетчер уже включён." or "[ДЦХ] Диспетчер уже выключен."
+        if IsValid(ply) then ply:ChatPrint(msg) else print(msg) end
+        if on or Dispatcher.MapSupported or not optIn[mapName()] then return end
+    end
+    if not Dispatcher.MapSupported and optIn[mapName()] ~= on then
+        -- unsupported map: on / off for this map only, the master switch follows "on"
+        local was = Dispatcher.IsOn()
+        setOptIn(on)
+        if on and not cvEnabled:GetBool() then RunConsoleCommand("dispatcher_enabled", "1") return end
+        changed(was)
+        return
+    end
     RunConsoleCommand("dispatcher_enabled", on and "1" or "0")
 end)
 

@@ -3,6 +3,7 @@
 -- Data saved on a server in data/dispatcher/ takes priority over this file.
 -- Not marked yet: stop marks (!знак).
 return {
+    supported = true,   -- tested: the dispatcher runs here by default
     names = {
         [102] = "Чапаевский парк",
         [106] = "Токоями", -- the map's StationConfigurations has a Latin "o" ("Токoями")
