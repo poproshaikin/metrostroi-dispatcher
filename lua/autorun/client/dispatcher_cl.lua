@@ -81,4 +81,5 @@ net.Receive("Dispatcher_News", function()
     cookie.Set("dispatcher_news_seen", ver)
     chat.AddText(Color(120, 200, 255), "[ДЦХ] ", color_white, "Обновление " .. ver .. ".")
     for _, line in ipairs(lines) do chat.AddText(Color(120, 200, 255), "[ДЦХ] ", color_white, line) end
+    chat.AddText(Color(120, 200, 255), "[ДЦХ] ", color_white, "Показать ещё раз: !новое")
 end)

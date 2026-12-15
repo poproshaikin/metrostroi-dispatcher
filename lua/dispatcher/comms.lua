@@ -171,6 +171,7 @@ local HELP = {
     "  !неисправный [станция] — поставить впереди неисправный поезд той же длины (в тоннеле или у следующей платформы, админ); !неисправный_убрать — убрать; !неисправный_починить — вернуть ему тягу",
     "  !вывод — сценарий: впереди неисправный поезд (уже стоящий или поставленный сейчас), сцепиться и вывести в депо по плану ДЦХ; !вывод 10 — поломка случится в ближайшие минуты; !вывод отмена",
     "  !экспорт — сохранить всю разметку карты в файл (для другого сервера или аддона, админ)",
+    "  !новое — что нового в этой версии ДЦХ",
     "  !помощь — эта справка",
     "Наряд берётся, стоя у платформы (или на канаве) на месте машиниста. Время — по станционным часам.",
 }
@@ -180,6 +181,14 @@ local HELP_ADMIN = {
     "  dispatcher_tolerance (допуск, 15), dispatcher_orders_chance (случайные приказы, 0.08/мин), dispatcher_orders_per_trip (2),",
     "  dispatcher_learn (учиться на поездках, 1). Отладка: dispatcher_stations, dispatcher_runs, dispatcher_debug 1",
 }
+
+concommand.Add("dispatcher_news", function(ply)
+    local lines = { "ДЦХ " .. tostring(Dispatcher.VERSION) .. " — что нового:" }
+    for _, l in ipairs(Dispatcher.NEWS or {}) do lines[#lines + 1] = "  " .. l end
+    for _, l in ipairs(lines) do
+        if IsValid(ply) then Dispatcher.Chat(ply, l) else print(l) end
+    end
+end)
 
 concommand.Add("dispatcher_help", function(ply)
     local lines = table.Copy(HELP)
@@ -207,6 +216,7 @@ local CHAT = {
     ["!граф"] = "dispatcher_graph", ["!graph"] = "dispatcher_graph",
     ["!маршрут"] = "dispatcher_route", ["!route"] = "dispatcher_route", ["!цепочка"] = "dispatcher_chain", ["!chain"] = "dispatcher_chain", ["!планоборота"] = "dispatcher_turnplan", ["!пуи"] = "dispatcher_pui",
     ["!арс"] = "dispatcher_ars",
+    ["!новое"] = "dispatcher_news", ["!что_нового"] = "dispatcher_news", ["!news"] = "dispatcher_news",
     ["!бот"] = "dispatcher_bot", ["!bot"] = "dispatcher_bot", ["!машинист"] = "dispatcher_bot",
     ["!бот_стоп"] = "dispatcher_bot_stop", ["!bot_stop"] = "dispatcher_bot_stop", ["!боты"] = "dispatcher_bots", ["!bots"] = "dispatcher_bots",
     ["!вывод"] = "dispatcher_rescue", ["!rescue"] = "dispatcher_rescue",
