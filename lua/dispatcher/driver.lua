@@ -825,7 +825,9 @@ local function run(bot, st, p)
         -- cylinders fill and empty with a lag: let go early).
         if v <= PN_SPEED or bot.lowStop then
             bot.lowStop = true
-            local need = ms * ms / (2 * math.max(d - ms * 1.2, 0.3))
+            -- (aimed 1.5 m past the mark: in the last metres T1 and the cylinders
+            -- still hold, it kept stopping 2-4 m short)
+            local need = ms * ms / (2 * math.max(d + 1.5 - ms * 1.2, 0.3))
             local lv
             if v < 5 and d < STOP_OK + 1 then lv = 3
             elseif dec > need * 1.15 then lv = 0
@@ -857,7 +859,8 @@ local function run(bot, st, p)
         if CurTime() - (bot.elT or 0) > 1.5 then
             if dec < need * 0.85 and lvl > -3 then lvl = lvl - 1; bot.elT = CurTime()
             elseif dec > need * 1.25 and lvl < -1 then lvl = lvl + 1; bot.elT = CurTime()
-            elseif dec > need * 1.25 and need < 0.08 then lvl = 0; bot.elT = CurTime() end
+            elseif dec > need * 1.25 and (need < 0.08 or (dec > need * 1.6 and v > PN_SPEED + 3)) then lvl = 0; bot.elT = CurTime()
+            elseif lvl == 0 and dec < need * 0.85 then lvl = -1; bot.elT = CurTime() end
         end
         bot.elLevel = lvl
         if bot.pneuOn then pneu(bot, 0) end
