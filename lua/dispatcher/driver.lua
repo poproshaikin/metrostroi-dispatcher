@@ -391,6 +391,18 @@ local function arsGuard(bot, st)
         if t >= 4.5 and t < 5.5 then wantKVT = true end
         if t >= 5.5 then bot.arsRestart, bot.lkvdStuck = nil, nil end
     end
+    -- the line has to be charged once before a drop counts as an EPK trip (a
+    -- train taken over with an empty line is not an emergency: charge it first)
+    if tm and tm >= 4.5 then bot.tmCharged = true end
+    if not bot.tmCharged and not bot.emerg then
+        setKV(bot, 0, true)
+        pneu(bot, 0)
+        if not bot.chargeSaid then
+            bot.chargeSaid = true
+            say(bot.cid, Format("Машинист: тормозная магистраль %.1f, заряжаю.", tm or 0))
+        end
+        return true
+    end
     if tm and tm < 2.8 then
         if not bot.emerg then
             bot.emerg = {}
@@ -667,6 +679,7 @@ function DR.Start(head)
     bot.braking, bot.leaving, bot.doorsFor, bot.doorsState = nil, nil, nil, nil
     bot.emerg, bot.kvtOn, bot.lkvd = nil, false, false
     bot.startedAt, bot.startArrived = nil, nil
+    bot.tmCharged, bot.chargeSaid = nil, nil
     bot.startAt = CurTime() + 1.5   -- prepare() needs the controller in 0 to set the reverser
     DR.Bots[head] = bot
     head.DispatcherBot = true
