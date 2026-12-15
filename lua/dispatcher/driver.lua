@@ -785,6 +785,17 @@ local function tick(bot)
     if not c then return end
     bot.cid = c.id
     bot.trainLen = S.TrainLength(c)
+    -- a dispatcher's order: read it, then confirm (!понял) after a few seconds,
+    -- as a driver does; the timetable already carries what it changes
+    local O = Dispatcher.Orders
+    local order = O and O.Active and O.Active[c.id]
+    if order and not order.acked and order.state == "issued" then
+        if bot.ackFor ~= order.id then bot.ackFor, bot.ackAt = order.id, CurTime() + rnd(3, 7) end
+        if CurTime() >= bot.ackAt and O.Ack(c) then
+            say(bot.cid, Format("Машинист: понял, приказ №%d.", order.id))
+            DR.Log(bot, "order acknowledged: " .. tostring(order.kind) .. " #" .. tostring(order.id))
+        end
+    end
     local st = Line.GetState(c)
     if CurTime() < (bot.startAt or 0) then return end   -- the cab is being prepared
     if not st or not st.onTrack then hold(bot) return end
