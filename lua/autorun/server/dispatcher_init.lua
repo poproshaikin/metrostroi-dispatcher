@@ -106,7 +106,25 @@ end
 --------------------------------------------------------------------------------
 -- On / off: dispatcher_enabled, or !диспетчер [вкл|выкл] (superadmin)
 --------------------------------------------------------------------------------
-Dispatcher.VERSION = "0.10.0-beta"
+Dispatcher.VERSION = "0.10.1-beta"
+
+-- "What's new": told once per version to every player (the client remembers the
+-- last version it was shown). Rewrite the lines for each release that is worth it.
+Dispatcher.NEWS = {
+    "Новое: машинист-бот (экспериментально). Сядьте в кабину 81-717, напишите !бот — бот поведёт поезд сам по графику ДЦХ, с остановками, дверями и оборотами в тупиках. !бот_стоп — забрать управление.",
+    "Ещё: маршрут со стоянки по графику готовится за 15 с до отправления. Все команды: !помощь",
+}
+util.AddNetworkString("Dispatcher_News")
+hook.Add("PlayerInitialSpawn", "Dispatcher_News", function(ply)
+    timer.Simple(20, function()
+        if not IsValid(ply) or not Dispatcher.IsOn() or not Dispatcher.NEWS then return end
+        net.Start("Dispatcher_News")
+        net.WriteString(Dispatcher.VERSION)
+        net.WriteUInt(#Dispatcher.NEWS, 8)
+        for _, line in ipairs(Dispatcher.NEWS) do net.WriteString(line) end
+        net.Send(ply)
+    end)
+end)
 local cvEnabled = CreateConVar("dispatcher_enabled", "1", FCVAR_ARCHIVE, "Dispatcher on (1) / off (0)")
 function Dispatcher.IsOn() return cvEnabled:GetBool() end
 

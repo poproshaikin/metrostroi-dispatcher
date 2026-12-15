@@ -470,14 +470,17 @@ local function arsGuard(bot, st)
     end
     if bot.emerg then
         -- Recovery as a driver does it: stop, controller 0, valve in the running
-        -- position; then close the EPK disconnect valve, ARS off for 5 s, ARS on +
-        -- КВТ, wait for the brake line to recharge, open the EPK valve again.
+        -- position; then close the driver's valve disconnect (разобщительный кран), ARS off for 5 s, ARS on +
+        -- КВТ, open the disconnect valve again and wait for the line to recharge.
         local e, now = bot.emerg, CurTime()
         setKV(bot, st.stopped and 0 or -3, true)
         pneu(bot, 0)
         e.step = e.step or "stop"
         if e.step == "stop" and st.stopped then
-            inp(head, "EPK", "Set", 0)
+            -- the driver's valve disconnect (разобщительный кран), not the EPK valve
+            inp(head, "DriverValveDisconnect", "Set", 0)
+            inp(head, "DriverValveBLDisconnect", "Set", 0)
+            inp(head, "DriverValveTLDisconnect", "Set", 0)
             inp(head, "ARS", "Set", 0)
             if istable(head.UAVA) and (e.autostop or (head.UAVAC and (head.UAVAC.Value or 1) < 0.5)) then
                 e.autostop = true
@@ -485,27 +488,35 @@ local function arsGuard(bot, st)
                 say(bot.cid, "Машинист: включил УАВА.")
             end
             e.step, e.t = "arsoff", now
-            DR.Log(bot, "recovery: EPK valve closed, ARS off")
-            say(bot.cid, "Машинист: закрыл разобщительный кран ЭПК, выключил АРС на 5 с.")
+            DR.Log(bot, "recovery: disconnect valve closed, ARS off")
+            say(bot.cid, "Машинист: закрыл разобщительный кран, выключил АРС на 5 с.")
         elseif e.step == "arsoff" and now - e.t > 5 then
             inp(head, "ARS", "Set", 1)
             inp(head, "PB", "Set", 1); bot.pbUntil = now + 3   -- the pedal, always after ARS on
             inp(head, "KVT", "Set", 1); bot.kvtOn = true
             e.step, e.t = "arson", now
             DR.Log(bot, "recovery: ARS on, КВТ")
-            say(bot.cid, "Машинист: включил АРС, нажал КВТ, заряжаю магистраль.")
+            say(bot.cid, "Машинист: включил АРС, нажал КВТ.")
         elseif e.step == "arson" and now - e.t > 1.5 then
             inp(head, "KVT", "Set", 0); bot.kvtOn = false
+            if not e.opened then
+                -- disconnect valve open again: the line charges through the driver's valve
+                e.opened = true
+                inp(head, "DriverValveDisconnect", "Set", 1)
+                inp(head, "DriverValveBLDisconnect", "Set", 1)
+                inp(head, "DriverValveTLDisconnect", "Set", 1)
+                inp(head, "EPK", "Set", 1)
+                say(bot.cid, "Машинист: открыл разобщительный кран, заряжаю магистраль.")
+            end
             if e.autostop and istable(head.UAVAContact) and (head.UAVAC and (head.UAVAC.Value or 1) < 0.5) then
                 -- reset the autostop contact
                 inp(head, "UAVAContact", "Set", 1)
                 timer.Simple(0.5, function() if IsValid(head) then inp(head, "UAVAContact", "Set", 0) end end)
             end
             if tm and tm >= 4.6 then
-                inp(head, "EPK", "Set", 1)
                 e.step, e.t = "check", now
-                DR.Log(bot, "recovery: brake line " .. Format("%.1f", tm) .. ", EPK valve open")
-                say(bot.cid, Format("Машинист: магистраль %.1f, открыл кран ЭПК.", tm))
+                DR.Log(bot, "recovery: brake line " .. Format("%.1f", tm))
+                say(bot.cid, Format("Машинист: магистраль %.1f.", tm))
             end
         elseif e.step == "check" and now - e.t > 4 then
             if tm and tm >= 4.6 and not (head.UAVAC and (head.UAVAC.Value or 1) < 0.5) then

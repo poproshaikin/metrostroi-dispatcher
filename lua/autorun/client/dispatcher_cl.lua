@@ -71,3 +71,14 @@ hook.Add("PostDrawTranslucentRenderables", "dispatcher_marks", function(depth, s
         cam.End3D2D()
     end
 end)
+
+-- "What's new" from the server, shown once per dispatcher version
+net.Receive("Dispatcher_News", function()
+    local ver = net.ReadString()
+    local lines = {}
+    for i = 1, net.ReadUInt(8) do lines[i] = net.ReadString() end
+    if cookie.GetString("dispatcher_news_seen", "") == ver then return end
+    cookie.Set("dispatcher_news_seen", ver)
+    chat.AddText(Color(120, 200, 255), "[ДЦХ] ", color_white, "Обновление " .. ver .. ".")
+    for _, line in ipairs(lines) do chat.AddText(Color(120, 200, 255), "[ДЦХ] ", color_white, line) end
+end)
