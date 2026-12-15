@@ -67,7 +67,7 @@ local function stateLine(bot)
     end
     codes[#codes + 1] = "|" .. table.concat(rel, ",")
     local lim = DR.ArsLimit(h)
-    return Format("v=%.1f lim=%s codes=%s kv=%s(real %s) rev=%s LKVD=%d KT=%d KVT=%s EPK=%s TM=%.1f TC=%.1f doors=%s%s %s stop=%s d=%s brk=%s dep=%s doorsSt=%s leaving=%s emerg=%s",
+    return Format("v=%.1f lim=%s codes=%s kv=%s(real %s) rev=%s LKVD=%d KT=%d KVT=%s EPK=%s TM=%.1f TC=%.1f doors=%s%s %s stop=%s d=%s brk=%s dep=%s doorsSt=%s leaving=%s emerg=%s sig=%s",
         st.speed, tostring(lim), table.concat(codes, ","), tostring(bot.kv), tostring(kv.ControllerPosition), tostring(kv.ReverserPosition),
         panel.LKVD or -1, panel.KT or -1, tostring(bot.kvtOn), tostring(h.ALS_ARS and h.ALS_ARS.EPK),
         pn.BrakeLinePressure or -1, pn.BrakeCylinderPressure or -1,
@@ -75,7 +75,18 @@ local function stateLine(bot)
         p and (p.dwell and "DWELL" or "RUN") or "?", st.stop and st.stop.title or "-",
         st.distToStop and Format("%.1f", st.distToStop) or "-", tostring(bot.braking),
         p and p.dep and Format("%+.0fs", p.dep - Line.Now()) or "-", tostring(bot.doorsState), tostring(bot.leaving ~= nil),
-        bot.emerg and tostring(bot.emerg.step) or "-")
+        bot.emerg and tostring(bot.emerg.step) or "-",
+        (function()
+            local R2 = Dispatcher.Routes
+            if not (R2 and R2.SignalsAhead) then return "?" end
+            for _, it in ipairs(R2.SignalsAhead(st, 1500, true)) do
+                local e = it.S.ent
+                if it.dist > 3 and IsValid(e) and not e.ARSOnly then
+                    return Format("%s@%.0f:%s%s%s", tostring(it.S.name), it.dist, tostring(e.Colors), e.Red and "!R" or "", e.InvationSignal and "+W" or "")
+                end
+            end
+            return "none"
+        end)())
 end
 
 --------------------------------------------------------------------------------
@@ -255,11 +266,14 @@ local function arsGuard(bot, st)
     if bot.lkvd and not wasLkvd then bot.logT = 0 end   -- the state line right now
     local tm = pn and pn.BrakeLinePressure
 
-    -- КТ at a stand is the holding brake, nothing to acknowledge
-    local wantKVT = kt and not st.stopped
-    -- ARS overspeed (ЛКВД lit and faster than the code): the EPK holds only while
-    -- the pneumatic brake is applied (КТ) — the electric brake alone is not enough —
-    -- so service braking with the valve plus T2 and КВТ until under the code.
+    -- КТ while moving: acknowledge with a short КВТ press, then let go. Holding
+    -- КВТ keeps the ARS relay РВВ open, so ЛКВД cannot reset and ARS goes on
+    -- braking (seen in game: from 70 down to 34 with ЛКВД lit). At a stand КТ is
+    -- the holding brake: nothing to acknowledge.
+    if kt and not st.stopped then bot.ktAck = bot.ktAck or CurTime() else bot.ktAck = nil end
+    local wantKVT = bot.ktAck ~= nil and CurTime() - bot.ktAck < 1.5
+    -- ARS overspeed (ЛКВД lit and faster than the code): ARS brakes itself (КТ);
+    -- the driver puts the handle to 0 and acknowledges with КВТ, or the EPK trips.
     -- Under the code with ЛКВД still lit: controller to 0 resets it (КРО).
     local lim = DR.ArsLimit(head)
     local over = bot.lkvd and st.speed > (lim or 20) + 0.5
@@ -268,15 +282,13 @@ local function arsGuard(bot, st)
             bot.overT = CurTime()
             DR.Log(bot, Format("ARS overspeed: v=%.1f code=%s — service brake + КВТ", st.speed, tostring(lim)))
         end
-        setKV(bot, -3, true)
-        if (bot.valveSent or 0) < CurTime() - 2 then
-            inp(head, "Pneumatic", "BrakeSet", pn and pn.ValveType == 1 and 4 or 5); bot.valveSent = CurTime()
-        end
-        if not bot.kvtOn then inp(head, "KVT", "Set", 1); bot.kvtOn = true end
+        -- as a driver: the handle to 0 first, then КВТ (ARS brakes by itself)
+        setKV(bot, 0, true)
+        if CurTime() - bot.overT > 0.6 and not bot.kvtOn then inp(head, "KVT", "Set", 1); bot.kvtOn = true end
         return true
     elseif bot.overT then
         bot.overT = nil
-        inp(head, "Pneumatic", "BrakeSet", 2); bot.valveSent = CurTime()
+        if bot.kvtOn then inp(head, "KVT", "Set", 0); bot.kvtOn = false end
         setKV(bot, 0, true)
         DR.Log(bot, "ARS overspeed cleared")
     end
@@ -374,6 +386,22 @@ local function doors(bot, st, p)
     return bot.doorsState == "closed" or bot.doorsState == "skip"
 end
 
+-- The nearest light signal ahead (not ARS-only) when it shows red (also КЖ):
+-- distance to it and its name. An invitation signal (white) lets the train by.
+local function redSignalAhead(st, maxDist)
+    if not (R and R.SignalsAhead) then return nil end
+    for _, it in ipairs(R.SignalsAhead(st, maxDist, true)) do
+        local e = it.S.ent
+        if it.dist > 3 and IsValid(e) and not e.ARSOnly then
+            if e.Red and not e.InvationSignal then return it.dist, it.S.name end
+            return nil
+        end
+    end
+end
+DR.RedSignalAhead = redSignalAhead
+
+local SIGNAL_GAP = 6   -- m short of a closed signal
+
 local function run(bot, st, p)
     local v = st.speed
     local lim, why = DR.ArsLimit(bot.head)
@@ -392,6 +420,17 @@ local function run(bot, st, p)
 
     -- braking curve to the stop mark (only when the mark is on this track path)
     local d = p.stop and p.platform and st.stop == p.platform and st.distToStop or nil
+    -- or to a closed signal, whichever comes first: ARS gives 40–60 right before
+    -- a red behind a curve on some maps, too late to stop on the code alone
+    local sd, sname = redSignalAhead(st, 700)
+    if sd and (not d or sd - SIGNAL_GAP < d) then
+        d = math.max(sd - SIGNAL_GAP, 0)
+        if st.stopped and bot.redSaid ~= sname then
+            bot.redSaid = sname
+            say(bot.cid, Format("Машинист: стою у закрытого светофора %s.", sname or ""))
+        end
+    end
+    bot.sigStop = sd ~= nil
     local vt, areq = vmax, 0
     if d then
         vt = math.min(vt, math.sqrt(2 * DECEL * math.max(d - 0.3, 0)) * 3.6)
@@ -462,14 +501,15 @@ local function tick(bot)
             return
         end
         local ready = doors(bot, st, p)
-        if not bot.leaving and ready and Line.Now() >= p.dep and DR.ArsLimit(head) ~= 0 then
+        if not bot.leaving and ready and Line.Now() >= p.dep and DR.ArsLimit(head) ~= 0
+            and not redSignalAhead(st, 150) then
             bot.leaving = CurTime()
         end
         if bot.leaving then
             -- start off (through 0 from the holding brake); the Line departure
             -- event ends the dwell once the head has left the platform
             setKV(bot, st.speed > 30 and 0 or 2)
-            if DR.ArsLimit(head) == 0 then bot.leaving = nil end   -- the signal closed again
+            if DR.ArsLimit(head) == 0 or redSignalAhead(st, 150) then bot.leaving = nil end   -- closed again
         end
         return
     end
