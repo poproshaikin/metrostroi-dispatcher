@@ -836,6 +836,17 @@ local function run(bot, st, p)
             pneu(bot, lv)
             return
         end
+        -- ЛКВД lit under the code while braking: ARS itself brakes and goes on
+        -- until the handle has been in 0 (seen: it lit at 56 under 70 and ARS
+        -- braked the train to a stand 125 m short of the mark, the handle on T1
+        -- all the time). Handle to 0 for the reset, then brake on.
+        local alim = DR.ArsLimit(bot.head)
+        if bot.lkvd and alim and alim > 20 and v < alim - 3 then
+            setKV(bot, 0, true)
+            if not bot.lkvdBrakeSaid then bot.lkvdBrakeSaid = true; DR.Log(bot, "ЛКВД while braking: handle to 0 for the reset") end
+            return
+        end
+        bot.lkvdBrakeSaid = nil
         -- Electric brake, closed loop as well: how hard T1/T1A/T2 brake depends
         -- a lot on the speed (seen: T1 at 30 km/h did nearly nothing for 160 m,
         -- then T2 threw it from 29 down to 10 well short of the mark). Step one
