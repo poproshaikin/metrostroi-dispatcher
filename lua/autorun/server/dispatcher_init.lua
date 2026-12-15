@@ -106,7 +106,7 @@ end
 --------------------------------------------------------------------------------
 -- On / off: dispatcher_enabled, or !диспетчер [вкл|выкл] (superadmin)
 --------------------------------------------------------------------------------
-Dispatcher.VERSION = "0.10.1-beta"
+Dispatcher.VERSION = "0.10.2-beta"
 
 -- "What's new": told once per version to every player (the client remembers the
 -- last version it was shown). Rewrite the lines for each release that is worth it.
