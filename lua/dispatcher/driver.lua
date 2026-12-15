@@ -181,6 +181,13 @@ local function setKV(bot, pos, urgent)
     bot.kv, bot.kvT, bot.kvSent = nxt, now, now
     bot.kvMoving = nxt ~= pos or nil
     bot.kvNext = now + (urgent and rnd(0.1, 0.16) or rnd(0.22, 0.4))
+    -- traction taken on the move: let the circuit assemble on X1 (and run up on
+    -- X2) before the next notch — straight 0 -> X3 at 70 km/h threw the head
+    -- car's БВ (РП) in game
+    local st = bot.st
+    if nxt > 0 and nxt < pos and st and st.speed > 30 then
+        bot.kvNext = now + (nxt == 1 and rnd(1.5, 2.0) or rnd(1.2, 1.6))
+    end
 end
 
 -- Pneumatic brake with the driver's valve: 0 release (position 2), 1..3 light..firm.
