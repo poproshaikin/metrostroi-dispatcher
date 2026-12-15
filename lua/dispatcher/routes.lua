@@ -151,7 +151,18 @@ function R.Set(S, r, cid)
             -- yet: that is the way it is already on (Перловская: PL2 of PL10M,
             -- wanted the other way by RC42A behind it)
             if res and res.cid == cid and not res.pending and res.sig and res.sig ~= S then
-                return false, "стрелка " .. name .. " стоит по маршруту светофора " .. (res.sig.name or "?")
+                -- ...unless the train is already past that signal and now asks the
+                -- next one: the old route is behind it (it stood at a platform
+                -- within RESERVE_AFTER of the signal it passed and waited forever)
+                local c0 = cid and Line.GetConsist(cid)
+                local st0 = c0 and Line.GetState(c0)
+                local past = st0 and st0.onTrack and st0.path == res.sig.path.raw and (st0.x - res.sig.x) * res.sig.dir > 0
+                    and S.path.raw == st0.path and (S.x - st0.x) * S.dir >= -3
+                if past then
+                    R.Reserved[name] = nil
+                else
+                    return false, "стрелка " .. name .. " стоит по маршруту светофора " .. (res.sig.name or "?")
+                end
             end
             if switchOccupied(sw, cid) then return false, "на стрелке " .. name .. " стоит поезд" end
             -- a switch between the train and this signal: the train runs over it
@@ -266,11 +277,25 @@ local cvStationAuto = CreateConVar("dispatcher_station_auto", "0", FCVAR_ARCHIVE
     "0: disable the map's own automatic turnover (map config stationAutomation) so only the dispatcher sets routes; 1: leave it on")
 
 function R.ApplyStationAuto()
-    local list = (Dispatcher.MapConfig or {}).stationAutomation or {}
+    local cfg = Dispatcher.MapConfig or {}
+    local list = cfg.stationAutomation or {}
     local on = cvStationAuto:GetBool() or not Dispatcher.IsOn()   -- off: the map runs its own
-    local n = 0
+    local n, seen = 0, {}
+    local function fire(e)
+        if seen[e] then return end
+        seen[e] = true
+        e:Fire(on and "Enable" or "Disable")
+        n = n + 1
+    end
     for _, name in ipairs(list) do
-        for _, e in ipairs(ents.FindByName(name)) do e:Fire(on and "Enable" or "Disable") n = n + 1 end
+        for _, e in ipairs(ents.FindByName(name)) do fire(e) end
+    end
+    -- and every trigger whose name matches the config's pattern (a list by name
+    -- misses dead ends: one station's triggers stayed on)
+    if cfg.stationAutomationPattern then
+        for _, e in ipairs(ents.FindByClass("trigger_multiple")) do
+            if (e:GetName() or ""):match(cfg.stationAutomationPattern) then fire(e) end
+        end
     end
     if n > 0 then print(Format("[Dispatcher] Map automation (%d entities): %s", n, on and "on" or "off")) end
 end
@@ -981,3 +1006,4 @@ concommand.Add("dispatcher_turnplan", function(ply, _, args)
         len or 0, plan.siding and (", через " .. plan.siding.name) or ", без тупика"))
     for _, step in ipairs(plan.steps) do Dispatcher.Chat(ply, "  " .. R.DescribeStep(step)) end
 end)
+

@@ -28,6 +28,9 @@ return {
         "tk3_trig1", "tk3_trig2", "tk3_trig3", "tk3_trig4", "tk4_trig1", "tk4_trig2", "tk4_trig3", "tk4_trig4",
         "kr3_trig1", "kr3_trig2", "kr3_trig3", "kr3_trig4", "kr4_trig1", "kr4_trig2", "kr4_trig3", "kr4_trig4",
     },
+    -- every station's turnover triggers are named <station><track>_trig<n>
+    -- (zr, tk, kr, pr...): matched by pattern too, so none is left out
+    stationAutomationPattern = "^%a%a%d_trig%d+$",
     -- With the automation on, it sends trains into т4 (by default only that one
     -- is on): plan the same dead end while it is free
     turnbackPrefer = {
