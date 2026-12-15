@@ -281,15 +281,22 @@ local function arsGuard(bot, st)
     if over and not bot.emerg then
         if not bot.overT then
             bot.overT = CurTime()
-            DR.Log(bot, Format("ARS overspeed: v=%.1f code=%s — service brake + КВТ", st.speed, tostring(lim)))
+            DR.Log(bot, Format("ARS overspeed: v=%.1f code=%s", st.speed, tostring(lim)))
         end
-        -- as a driver: the handle to 0 first, then КВТ (ARS brakes by itself)
-        setKV(bot, 0, true)
+        -- as a driver: the handle to 0 first, then КВТ (ARS brakes by itself).
+        -- Under "0" or with a closed signal close ahead: brake hard as well.
+        local rd = DR.RedSignalAhead and DR.RedSignalAhead(st, 300)
+        local mustStop = lim == 0 or rd ~= nil
+        setKV(bot, mustStop and -3 or 0, true)
+        if mustStop and (bot.valveSent or 0) < CurTime() - 2 then
+            inp(head, "Pneumatic", "BrakeSet", pn and pn.ValveType == 1 and 4 or 5); bot.valveSent = CurTime(); bot.valveBraked = true
+        end
         if CurTime() - bot.overT > 0.6 and not bot.kvtOn then inp(head, "KVT", "Set", 1); bot.kvtOn = true end
         return true
     elseif bot.overT then
         bot.overT = nil
         if bot.kvtOn then inp(head, "KVT", "Set", 0); bot.kvtOn = false end
+        if bot.valveBraked then inp(head, "Pneumatic", "BrakeSet", 2); bot.valveSent = CurTime(); bot.valveBraked = nil end
         setKV(bot, 0, true)
         DR.Log(bot, "ARS overspeed cleared")
     end
@@ -361,8 +368,7 @@ local function doors(bot, st, p)
         if left == nil then bot.doorsState = "skip" return true end
         inp(head, "VUD1", "Set", 0)
         local _, side = platformOnCabLeft(head, p.platform)
-        DR.Log(bot, Format("doors: open %s at %s (Metrostroi rule; the platform entity is %.0f units to the cab's %s)",
-            left and "LEFT (KDL)" or "RIGHT (KDP)", tostring(p.platform.title), math.abs(side or 0), (side or 0) < 0 and "left" or "right"))
+        DR.Log(bot, Format("doors: open %s at %s (Metrostroi rule)", left and "LEFT (KDL)" or "RIGHT (KDP)", tostring(p.platform.title)))
         -- the button handler checks VUD1 on this side: give the switch time to come back
         timer.Simple(0.6, function() if IsValid(head) then press(head, left and "KDL" or "KDP", 0.6) end end)
         bot.doorsState, bot.doorsT = "opening", CurTime()
@@ -454,8 +460,11 @@ local function run(bot, st, p)
     end
     if d and (bot.braking or areq >= DECEL * 0.95) then
         bot.braking = true
-        local level = areq < 0.3 and v > 8 and 0 or areq < 0.55 and -1 or areq < 0.9 and -2 or -3
-        if d < 15 and v < 12 and level == 0 then level = -1 end   -- the last metres: keep braking
+        -- (seen in game: at 17 km/h 40 m out it kept T1 and ran 8 m past the mark —
+        -- the electric brake is weak at low speed, so firmer the closer it gets)
+        local level = areq < 0.25 and v > 8 and 0 or areq < 0.4 and -1 or areq < 0.6 and -2 or -3
+        if d < 30 and v > 8 and level > -2 then level = -2 end
+        if d < 15 and level > -3 then level = (v > 6) and -3 or -2 end
         if v < 5 and d < STOP_OK + 3 then level = -3 end
         setKV(bot, level, level <= -2)
         return
