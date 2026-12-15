@@ -614,6 +614,9 @@ local SIGNAL_GAP = 6   -- m short of a closed signal
 
 local function run(bot, st, p)
     local v = st.speed
+    -- acceleration, m/s² (smoothed over ~1 s)
+    if bot.lastV then bot.acc = (bot.acc or 0) * 0.8 + ((v - bot.lastV) / 3.6 / TICK) * 0.2 end
+    bot.lastV = v
     local lim, why = DR.ArsLimit(bot.head)
     -- In a dead end the code is often "0" / ОЧ for the last metres: with the
     -- mark close and no closed signal before it, go on under the pedal at <=15
@@ -702,8 +705,11 @@ local function run(bot, st, p)
     end
     bot.braking = nil
     if bot.pneuOn then pneu(bot, 0) end
-    if v > vt + 8 then setKV(bot, -2, true)
-    elseif v > vt + 3 then setKV(bot, -1)
+    -- on a down-grade the train gains speed while coasting (it ran up from 76
+    -- to 80 under code 80 and tripped ARS): brake earlier when it is speeding up
+    local gaining = (bot.acc or 0) > 0.04
+    if v > vt + 8 or (gaining and v > vt + 2) then setKV(bot, -2, true)
+    elseif v > vt + 3 or (gaining and v > vt) then setKV(bot, -1)
     elseif v < vt - 5 then
         if bot.kv and bot.kv < 0 then setKV(bot, 0) return end
         -- drawing up to a mark close ahead: X1 only (X2 ran it up to 9 km/h)
