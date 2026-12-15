@@ -27,7 +27,10 @@ VERSION="$(grep -o 'Dispatcher.VERSION = "[^"]*"' lua/autorun/server/dispatcher_
 # The newest CHANGELOG.md section, when it is for this version: player-facing
 # notes instead of the commit subjects
 CL="$(awk '/^## /{n++} n==1' CHANGELOG.md 2>/dev/null || true)"
-if [ -n "$CL" ] && echo "$CL" | head -1 | grep -qF "$VERSION"; then NOTES="$(echo "$CL" | tail -n +2 | sed '/^$/d')"; fi
+if [ -n "$CL" ] && echo "$CL" | head -1 | grep -qF "$VERSION"; then
+    # Markdown -> Steam BBCode: **bold** -> [b]bold[/b], no backticks
+    NOTES="$(echo "$CL" | tail -n +2 | sed '/^$/d' | sed -E 's/\*\*([^*]+)\*\*/[b]\1[\/b]/g; s/`//g')"
+fi
 CHANGES="$VERSION ($(git rev-parse --short HEAD))
 $NOTES"
 
