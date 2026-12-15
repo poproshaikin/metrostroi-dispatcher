@@ -441,7 +441,7 @@ function SP.SpawnTrain(fam, wagnum, path, xFront, dirPlus, owner, onFail)
             if IsValid(b) and b.SpawnPos and b.SpawnAng then
                 local want = t:LocalToWorldAngles(b.SpawnAng)
                 local off = b:GetPos():Distance(t:LocalToWorld(b.SpawnPos))
-                if off > 25 or b:GetUp():Dot(want:Up()) < 0.9995or math.abs(b:GetForward():Dot(want:Forward())) < 0.97 then return true end
+                if off > 25 or b:GetUp():Dot(want:Up()) < 0.9995 or math.abs(b:GetForward():Dot(want:Forward())) < 0.97 then return true end
             end
         end
         return false
