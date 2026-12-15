@@ -480,6 +480,7 @@ local function doors(bot, st, p)
     if p.platform.siding or p.platform.depot then return true end   -- nobody gets on or off there
     local now = Line.Now()
     local closeAt = p.dep and (p.dep - CLOSE_AHEAD) or math.huge
+    if not bot.doorsState and not st.stopped then return false end   -- never on the move
     if not bot.doorsState and now < closeAt then
         local left = platformOnCabLeft(head, p.platform)
         if left == nil then bot.doorsState = "skip" return true end
@@ -626,7 +627,8 @@ local function run(bot, st, p)
     elseif v > vt + 3 then setKV(bot, -1)
     elseif v < vt - 5 then
         if bot.kv and bot.kv < 0 then setKV(bot, 0) return end
-        setKV(bot, vt > 45 and 3 or 2)
+        -- drawing up to a mark close ahead: X1 only (X2 ran it up to 9 km/h)
+        setKV(bot, (d and d < 60) and 1 or vt > 45 and 3 or 2)
     elseif v >= vt - 1.5 then setKV(bot, 0)
     elseif bot.kv and bot.kv < 0 then setKV(bot, 0) end
 end
@@ -660,6 +662,11 @@ local function tick(bot)
     if p.dwell and not bot.doorsState and not bot.leaving and st.stop == p.platform
         and st.distToStop and st.distToStop >= STOP_OK and st.distToStop < 60 then
         run(bot, st, { platform = p.platform, stop = true })
+        return
+    end
+    if p.dwell and not st.stopped and not bot.leaving then
+        -- "arrived" (within the dispatcher's tolerance) but still rolling: stop
+        if st.speed > 10 then setKV(bot, -3, true) else setKV(bot, 0, true); pneu(bot, 3) end
         return
     end
     if p.dwell then
