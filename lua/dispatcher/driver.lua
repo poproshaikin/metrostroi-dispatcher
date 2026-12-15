@@ -796,35 +796,31 @@ local function run(bot, st, p)
 
     if d and d < 0.4 then
         if v <= PN_SPEED then setKV(bot, 0, true); pneu(bot, 3) else setKV(bot, -3, true) end   -- at the mark (or past it): stop here
-        bot.braking = nil
+        bot.braking, bot.lowStop, bot.elLevel = nil, nil, nil
         return
     end
     if d and v < 1 and d >= STOP_OK then
         -- stopped short (the electric brake fades at low speed; an up-grade):
         -- close: creep up on X1; far (otherwise it can stand there holding T1):
         -- drive on normally
-        bot.braking = nil
+        bot.braking, bot.lowStop, bot.elLevel = nil, nil, nil
         if d < 60 then setKV(bot, 1) return end
     end
     if d and (bot.braking or areq >= DECEL * 0.95) then
+        local starting = not bot.braking
         bot.braking = true
-        -- (seen in game: at 17 km/h 40 m out it kept T1 and ran 8 m past the mark —
-        -- the electric brake is weak at low speed, so firmer the closer it gets)
-        local level = areq < 0.2 and (v > 6 or d > 15) and 0 or areq < 0.38 and -1 or areq < 0.6 and -2 or -3
-        if v < 5 and d < STOP_OK + 1 then level = -3 end
-        -- at low speed the electric brake fades: handle in 0 (circuit taken
-        -- apart), the pneumatic brake does the rest
-        if v <= PN_SPEED and level < 0 then
-            -- Low speed, as a driver stops: handle in T1 (the brake circuit
-            -- stays assembled — УППС reads that wire: with the handle in 0 it
-            -- gave ОЧ at the platform) and the driver's valve does the stopping,
-            -- closed loop on the deceleration the train really has (the
-            -- cylinders fill and empty with a lag: let go early).
-            local ms = v / 3.6
+        local ms = v / 3.6
+        local dec = -(bot.acc or 0)
+        -- Low speed (or already stopping on the valve): handle in T1 — the brake
+        -- circuit stays assembled, УППС reads that wire (with the handle in 0
+        -- it gave ОЧ at the platform) — and the driver's valve does the
+        -- stopping, closed loop on the deceleration the train really has (the
+        -- cylinders fill and empty with a lag: let go early).
+        if v <= PN_SPEED or bot.lowStop then
+            bot.lowStop = true
             local need = ms * ms / (2 * math.max(d - ms * 1.2, 0.3))
-            local dec = -(bot.acc or 0)
             local lv
-            if level == -3 and v < 5 and d < STOP_OK + 1 then lv = 3
+            if v < 5 and d < STOP_OK + 1 then lv = 3
             elseif dec > need * 1.15 then lv = 0
             elseif dec < need * 0.85 then lv = need > 0.6 and 3 or need > 0.35 and 2 or 1
             else lv = bot.pnLevel or 1 end
@@ -833,12 +829,24 @@ local function run(bot, st, p)
             pneu(bot, lv)
             return
         end
-        bot.lowLevel = nil
+        -- Electric brake, closed loop as well: how hard T1/T1A/T2 brake depends
+        -- a lot on the speed (seen: T1 at 30 km/h did nearly nothing for 160 m,
+        -- then T2 threw it from 29 down to 10 well short of the mark). Step one
+        -- position at a time, and give the circuit time to take effect.
+        local need = ms * ms / (2 * math.max(d - ms * 0.8, 0.5))
+        local lvl = bot.elLevel or (need > 0.6 and -3 or need > 0.35 and -2 or -1)
+        if starting then lvl = need > 0.6 and -3 or need > 0.35 and -2 or -1; bot.elT = CurTime() end
+        if CurTime() - (bot.elT or 0) > 1.5 then
+            if dec < need * 0.85 and lvl > -3 then lvl = lvl - 1; bot.elT = CurTime()
+            elseif dec > need * 1.25 and lvl < -1 then lvl = lvl + 1; bot.elT = CurTime()
+            elseif dec > need * 1.25 and need < 0.08 then lvl = 0; bot.elT = CurTime() end
+        end
+        bot.elLevel = lvl
         if bot.pneuOn then pneu(bot, 0) end
-        setKV(bot, level, level <= -2)
+        setKV(bot, lvl, lvl <= -2)
         return
     end
-    bot.braking = nil
+    bot.braking, bot.lowStop, bot.elLevel = nil, nil, nil
     if bot.pneuOn then pneu(bot, 0) end
     -- on a down-grade the train gains speed while coasting (it ran up from 76
     -- to 80 under code 80 and tripped ARS): brake earlier when it is speeding up
@@ -923,7 +931,7 @@ local function tick(bot)
         return
     end
     if p.dwell then
-        bot.braking = nil
+        bot.braking, bot.lowStop, bot.elLevel = nil, nil, nil
         if (not p.dep or p.reverse) and DR.TurnBack(bot, c, st, p) then return end
         if not bot.leaving then hold(bot) end
         if not p.dep then
