@@ -106,13 +106,14 @@ end
 --------------------------------------------------------------------------------
 -- On / off: dispatcher_enabled, or !диспетчер [вкл|выкл] (superadmin)
 --------------------------------------------------------------------------------
-Dispatcher.VERSION = "0.10.2-beta"
+Dispatcher.VERSION = "0.10.3-beta"
 
 -- "What's new": told once per version to every player (the client remembers the
--- last version it was shown). Rewrite the lines for each release that is worth it.
+-- last version it was shown). Rewrite the lines for EVERY release: tools/publish.sh
+-- refuses to upload while they are the same as in the previous upload.
 Dispatcher.NEWS = {
-    "Новое: машинист-бот (экспериментально). Сядьте в кабину 81-717, напишите !бот — бот поведёт поезд сам по графику ДЦХ, с остановками, дверями и оборотами в тупиках. !бот_стоп — забрать управление.",
-    "Ещё: маршрут со стоянки по графику готовится за 15 с до отправления. Все команды: !помощь",
+    "Машинист-бот (!бот в кабине 81-717) теперь встаёт точно у знака: на малой скорости тормозит как машинист — Т1 и краном, УППС больше не даёт ОЧ у платформы.",
+    "Ещё: сам возвращает сработавшее РП, при опоздании всё равно открывает двери, перед тупиком гасит свет в салоне. Все команды: !помощь",
 }
 util.AddNetworkString("Dispatcher_News")
 hook.Add("PlayerInitialSpawn", "Dispatcher_News", function(ply)

@@ -23,6 +23,12 @@ LAST="$(git describe --tags --match 'workshop-*' --abbrev=0 2>/dev/null || true)
 if [ -n "$LAST" ]; then RANGE="$LAST..HEAD"; else RANGE="HEAD"; fi
 NOTES="$(git log -n 30 --no-merges --format='- %s' $RANGE -- lua addon.json)"
 [ -z "$NOTES" ] && { echo "Nothing new in lua/ or addon.json since $LAST."; exit 0; }
+# The in-game "what's new" must be rewritten for every release
+news() { sed -n '/^Dispatcher.NEWS = {/,/^}/p'; }
+if [ -n "$LAST" ] && [ "$(git show "$LAST:lua/autorun/server/dispatcher_init.lua" | tr -d '\r' | news)" = "$(git show HEAD:lua/autorun/server/dispatcher_init.lua | tr -d '\r' | news)" ]; then
+    echo "Dispatcher.NEWS is the same as in $LAST: rewrite it for this release (lua/autorun/server/dispatcher_init.lua)." >&2
+    [ $DRY = 1 ] || exit 1
+fi
 VERSION="$(grep -o 'Dispatcher.VERSION = "[^"]*"' lua/autorun/server/dispatcher_init.lua | cut -d'"' -f2)"
 # The newest CHANGELOG.md section, when it is for this version: player-facing
 # notes instead of the commit subjects

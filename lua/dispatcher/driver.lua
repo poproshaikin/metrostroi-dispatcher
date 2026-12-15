@@ -815,23 +815,22 @@ local function run(bot, st, p)
         -- at low speed the electric brake fades: handle in 0 (circuit taken
         -- apart), the pneumatic brake does the rest
         if v <= PN_SPEED and level < 0 then
-            -- Low speed: keep the handle in a brake position (the 717 replaces
-            -- the fading electric brake by the pneumatic one itself, and УППС
-            -- reads the brake wire: with the handle in 0 here it saw "no brake"
-            -- and gave ОЧ at the platform), closed loop on the deceleration the
-            -- train really has; the driver's valve only helps when even the
-            -- strongest position is not enough.
+            -- Low speed, as a driver stops: handle in T1 (the brake circuit
+            -- stays assembled — УППС reads that wire: with the handle in 0 it
+            -- gave ОЧ at the platform) and the driver's valve does the stopping,
+            -- closed loop on the deceleration the train really has (the
+            -- cylinders fill and empty with a lag: let go early).
             local ms = v / 3.6
-            local need = ms * ms / (2 * math.max(d - ms * 1.0, 0.3))
+            local need = ms * ms / (2 * math.max(d - ms * 1.2, 0.3))
             local dec = -(bot.acc or 0)
             local lv
-            if level == -3 and v < 5 and d < STOP_OK + 1 then lv = -3
-            elseif dec > need * 1.15 then lv = math.min((bot.lowLevel or -1) + 1, -1)   -- never back to 0 here: УППС reads that as "no brake"
-            elseif dec < need * 0.85 then lv = need > 0.6 and -3 or need > 0.35 and -2 or -1
-            else lv = bot.lowLevel or -1 end
-            bot.lowLevel = lv
-            setKV(bot, lv, true)
-            if lv == -3 and dec < need * 0.7 and v < 10 then pneu(bot, 2) elseif bot.pneuOn then pneu(bot, 0) end
+            if level == -3 and v < 5 and d < STOP_OK + 1 then lv = 3
+            elseif dec > need * 1.15 then lv = 0
+            elseif dec < need * 0.85 then lv = need > 0.6 and 3 or need > 0.35 and 2 or 1
+            else lv = bot.pnLevel or 1 end
+            bot.pnLevel = lv
+            setKV(bot, -1, true)
+            pneu(bot, lv)
             return
         end
         bot.lowLevel = nil
