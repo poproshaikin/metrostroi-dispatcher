@@ -310,6 +310,12 @@ local function plan(bot, c, st)
     if trip and not a.finished then
         local cur = trip.stops[trip.cur or 1]
         local nxt = trip.stops[(trip.cur or 1) + 1]
+        -- standing in a dead end the timetable does not list (the dispatcher
+        -- sent it there to turn): change cabs, then out once the signal opens
+        if mem.arrived and mem.arrived.siding and not (cur and cur.platform == mem.arrived) then
+            if bot.turnedAt ~= mem.arrived then return { dwell = true, platform = mem.arrived } end
+            return { dwell = true, platform = mem.arrived, dep = Line.Now(), free = true }
+        end
         if cur and not cur.factDep and mem.arrived == cur.platform then
             local nn = trip.stops[(trip.cur or 1) + 1]
             return { dwell = true, platform = cur.platform, dep = cur.dep and (cur.dep + (cur.hold or 0)) or nil,
@@ -614,6 +620,12 @@ local SIGNAL_GAP = 6   -- m short of a closed signal
 
 local function run(bot, st, p)
     local v = st.speed
+    -- A dead end ahead is always a stop, whatever the plan says (a timetable
+    -- without it, the dispatcher routing the train there to turn): it ran into
+    -- the end of one at 21 km/h and derailed
+    if st.stop and st.stop.siding and st.stop ~= p.platform and st.distToStop then
+        p = { platform = st.stop, stop = true, limit = p.limit }
+    end
     -- acceleration, m/s² (smoothed over ~1 s)
     if bot.lastV then bot.acc = (bot.acc or 0) * 0.8 + ((v - bot.lastV) / 3.6 / TICK) * 0.2 end
     bot.lastV = v
