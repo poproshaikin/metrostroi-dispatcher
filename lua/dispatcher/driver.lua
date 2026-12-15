@@ -291,7 +291,9 @@ local function plan(bot, c, st)
         if cur and not cur.factDep and mem.arrived == cur.platform then
             local nn = trip.stops[(trip.cur or 1) + 1]
             return { dwell = true, platform = cur.platform, dep = cur.dep and (cur.dep + (cur.hold or 0)) or nil,
-                turnAhead = nn and nn.platform and (nn.platform.siding or nn.platform.depot) and true or nil }
+                turnAhead = nn and nn.platform and (nn.platform.siding or nn.platform.depot) and true or nil,
+                -- a dead end on the timetable: change cabs there, then leave at its departure
+                reverse = cur.platform.siding and bot.turnedAt ~= mem.arrived or nil }
         end
         if cur and not cur.factDep and cur.dep then
             -- standing at the end of the last trip, the next one starts the other
@@ -709,7 +711,7 @@ local function tick(bot)
     end
     if p.dwell then
         bot.braking = nil
-        if not p.dep and DR.TurnBack(bot, c, st, p) then return end
+        if (not p.dep or p.reverse) and DR.TurnBack(bot, c, st, p) then return end
         if not bot.leaving then hold(bot) end
         if not p.dep then
             if not bot.endSaid then
