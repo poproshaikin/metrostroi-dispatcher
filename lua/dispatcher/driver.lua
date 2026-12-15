@@ -465,11 +465,14 @@ local function run(bot, st, p)
     end
     bot.sigStop = sd ~= nil
     -- The brake does not act at once (the circuit assembles, the cylinders fill):
-    -- plan as if the mark were BRAKE_LAG seconds of running closer
+    -- to START braking, plan as if the mark were BRAKE_LAG s of running closer.
+    -- Once braking the brake is in, a short lag is enough (with the full lag it
+    -- over-braked and stopped 23 m short at Ярославская).
     local vt, areq = vmax, 0
     if d then
         local ms = v / 3.6
-        local de = d - ms * BRAKE_LAG
+        local lag = bot.braking and 0.8 or BRAKE_LAG
+        local de = d - ms * lag
         vt = math.min(vt, math.sqrt(2 * DECEL * math.max(de - 0.3, 0)) * 3.6)
         areq = ms * ms / (2 * math.max(de, 0.5))
     end
@@ -479,7 +482,7 @@ local function run(bot, st, p)
         bot.braking = nil
         return
     end
-    if d and v < 1 and d >= STOP_OK and d < 40 then
+    if d and v < 1 and d >= STOP_OK and d < 60 then
         -- stopped short (the electric brake fades at low speed): creep up
         bot.braking = nil
         setKV(bot, 1)
@@ -489,10 +492,8 @@ local function run(bot, st, p)
         bot.braking = true
         -- (seen in game: at 17 km/h 40 m out it kept T1 and ran 8 m past the mark —
         -- the electric brake is weak at low speed, so firmer the closer it gets)
-        local level = areq < 0.25 and v > 8 and 0 or areq < 0.4 and -1 or areq < 0.6 and -2 or -3
-        if d < 30 and v > 8 and level > -2 then level = -2 end
-        if d < 15 and level > -3 then level = (v > 6) and -3 or -2 end
-        if v < 5 and d < STOP_OK + 3 then level = -3 end
+        local level = areq < 0.2 and v > 6 and 0 or areq < 0.38 and -1 or areq < 0.6 and -2 or -3
+        if v < 5 and d < STOP_OK + 1 then level = -3 end
         setKV(bot, level, level <= -2)
         return
     end
@@ -527,6 +528,13 @@ local function tick(bot)
     local p = plan(bot, c, st)
     bot.st, bot.p = st, p
     if arsGuard(bot, st) then return end
+    -- stopped short of the mark, the doors not opened yet: draw up first
+    -- (the dispatcher counts the arrival within its tolerance already)
+    if p.dwell and not bot.doorsState and not bot.leaving and st.stop == p.platform
+        and st.distToStop and st.distToStop >= STOP_OK and st.distToStop < 60 then
+        run(bot, st, { platform = p.platform, stop = true })
+        return
+    end
     if p.dwell then
         bot.braking = nil
         if not bot.leaving then hold(bot) end
