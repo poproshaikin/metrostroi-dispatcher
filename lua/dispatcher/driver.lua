@@ -325,6 +325,13 @@ local function plan(bot, c, st)
             return { platform = cur.platform, stop = true }
         end
         if nxt then return { platform = nxt.platform, stop = not nxt.skip, limit = nxt.restricted } end
+        -- left the last stop of this trip (out of the turnback dead end): the
+        -- next trip's first platform is where it stops (it ran through
+        -- Красноярская here: the plan still pointed at the dead end behind)
+        local nt = a.trips and a.trips[(a.ti or 1) + 1]
+        if cur and cur.factDep and nt and nt.stops[1] then
+            return { platform = nt.stops[1].platform, stop = true }
+        end
         return { platform = cur and cur.platform, stop = true, last = true }
     end
     -- no timetable: every platform ahead; in a turnback dead end / the depot
