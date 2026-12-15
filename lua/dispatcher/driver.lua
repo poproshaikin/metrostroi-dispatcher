@@ -34,6 +34,8 @@ local ARS_MARGIN  = 4      -- km/h under the ARS code
 local NO_ARS_CAP  = 40     -- km/h when the cab receives no ARS at all
 local STOP_OK     = 2.5    -- m: close enough to the mark to open the doors
 local DWELL       = 25     -- s at a platform without a timetable
+local DWELL_TURN  = 50     -- s at the last platform before a turnback dead end
+local LIGHTS_OFF_AFTER = 12 -- s after the doors opened there: saloon lights off
 local CLOSE_AHEAD = 7      -- s before the departure the doors start closing
 local BRAKE_LAG   = 2.5    -- s for the brake to come in after the handle moves
 local TURNOUT_SPEED = 25   -- km/h into a dead end (over its switches)
@@ -127,6 +129,8 @@ local function prepare(head)
         inp(head, "ALS", "Set", 1)
         inp(head, "ARS", "Set", 1)
         inp(head, "VUD1", "Set", 1)
+        inp(head, "BPSNon", "Set", 1)   -- converter (БПСН)
+        inp(head, "VMK", "Set", 1)      -- motor-compressor (МК)
     end)
     -- ARS just switched on rings and arms the EPK: acknowledge with КВТ, as a
     -- driver does, or the EPK trips a few seconds later
@@ -285,7 +289,9 @@ local function plan(bot, c, st)
         local cur = trip.stops[trip.cur or 1]
         local nxt = trip.stops[(trip.cur or 1) + 1]
         if cur and not cur.factDep and mem.arrived == cur.platform then
-            return { dwell = true, platform = cur.platform, dep = cur.dep and (cur.dep + (cur.hold or 0)) or nil }
+            local nn = trip.stops[(trip.cur or 1) + 1]
+            return { dwell = true, platform = cur.platform, dep = cur.dep and (cur.dep + (cur.hold or 0)) or nil,
+                turnAhead = nn and nn.platform and (nn.platform.siding or nn.platform.depot) and true or nil }
         end
         if cur and not cur.factDep and cur.dep then
             -- standing at the end of the last trip, the next one starts the other
@@ -314,7 +320,9 @@ local function plan(bot, c, st)
     if mem.arrived then
         bot.arrT = bot.arrFor == mem.arrived and bot.arrT or Line.Now()
         bot.arrFor = mem.arrived
-        return { dwell = true, platform = mem.arrived, dep = bot.arrT + DWELL, free = true }
+        local turnAhead = #Line.SidingsFor(mem.arrived) > 0 or nil
+        return { dwell = true, platform = mem.arrived, dep = bot.arrT + (turnAhead and DWELL_TURN or DWELL), free = true,
+            turnAhead = turnAhead }
     end
     return { platform = st.stop, stop = st.stop ~= nil }
 end
@@ -713,9 +721,21 @@ local function tick(bot)
             return
         end
         local ready = doors(bot, st, p)
+        if p.turnAhead and bot.doorsState == "open" and not bot.lightsOff
+            and CurTime() - (bot.doorsT or CurTime()) > LIGHTS_OFF_AFTER then
+            bot.lightsOff = true
+            inp(head, "L_1", "Set", 0)
+            say(bot.cid, "Машинист: выключил освещение салона (поезд идёт в тупик).")
+            DR.Log(bot, "saloon lights off before the dead end")
+        end
         if not bot.leaving and ready and Line.Now() >= p.dep and DR.ArsLimit(head) ~= 0
             and not redSignalAhead(st, 150) then
             bot.leaving = CurTime()
+        end
+        if bot.leaving and bot.lightsOff and p.platform and (p.platform.siding or p.platform.depot) then
+            bot.lightsOff = nil
+            inp(head, "L_1", "Set", 1)
+            DR.Log(bot, "saloon lights on, leaving the dead end")
         end
         if bot.leaving then
             -- start off (through 0 from the holding brake); the Line departure
@@ -771,6 +791,11 @@ function DR.TurnBack(bot, c, st, p)
     if not t then
         if not st.stopped or st.doors.left or st.doors.right then return true end
         bot.turn = { step = "brake", t = CurTime(), at = Line.GetMemory(c).arrived }
+        inp(head, "BPSNon", "Set", 0)
+        inp(head, "VMK", "Set", 0)
+        inp(head, "L_1", "Set", 0)
+        bot.lightsOff = true
+        DR.Log(bot, "turnback: БПСН and МК off")
         say(bot.cid, Format("Машинист: на %s, меняю кабину.", p.platform and p.platform.title or "конечной"))
         DR.Log(bot, "turnback: braking on the line before leaving the cab")
         return true
@@ -801,6 +826,7 @@ function DR.TurnBack(bot, c, st, p)
         -- the line was lapped on purpose (train braked): counts as charged
         bot.tmCharged, bot.lkvd, bot.kvtOn, bot.vbdTried, bot.emerg = true, false, false, nil, nil
         bot.turnedAt, bot.turn = t.at, nil
+        timer.Simple(0.6, function() if IsValid(other) then inp(other, "L_1", "Set", 0) end end)   -- dark until it leaves
         bot.startAt = CurTime() + 1.5
         prepare(other)
         say(bot.cid, "Машинист: принял кабину, готовлюсь к отправлению.")
