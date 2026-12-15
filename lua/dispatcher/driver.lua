@@ -146,7 +146,10 @@ local function prepare(head)
         { 0.4, 0.7, function() inp(head, "ARS", "Set", 1) end },
         -- ARS just switched on rings and arms the EPK: acknowledge with КВТ, as a
         -- driver does, or the EPK trips a few seconds later
-        { 0.5, 0.9, function() inp(head, "KVT", "Set", 1) end },
+        -- and the vigilance pedal right away (under "0" / ОЧ — a dead end, a red —
+        -- ARS wants it at once; the tick runs only when the cab is ready and the
+        -- EPK tripped meanwhile). The tick releases it if the code is higher.
+        { 0.3, 0.6, function() inp(head, "PB", "Set", 1); inp(head, "KVT", "Set", 1) end },
         { 1.2, 1.8, function() inp(head, "KVT", "Set", 0) end },
         { 0.4, 0.7, function() inp(head, "VUD1", "Set", 1) end },
     })
