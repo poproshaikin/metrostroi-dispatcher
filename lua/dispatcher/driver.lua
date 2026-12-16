@@ -371,7 +371,13 @@ local function plan(bot, c, st)
                 -- a dead end on the timetable: change cabs there, then leave at its departure
                 reverse = cur.platform.siding and bot.turnedAt ~= mem.arrived or nil }
         end
-        if cur and not cur.factDep and cur.dep then
+        -- the trip begins in a dead end / depot track the train was put in (spawned
+        -- there): Line never saw it arrive, so no departure either. Once out of
+        -- it: on to the next stop (it ran for Заря т4 behind it and was about to
+        -- go through Заря)
+        local outOfStart = cur and not cur.factDep and (cur.platform.siding or cur.platform.depot)
+            and mem.arrived ~= cur.platform and st.stop ~= cur.platform
+        if cur and not cur.factDep and cur.dep and not outOfStart then
             -- standing at the end of the last trip, the next one starts the other
             -- way (opposite platform, a dead end behind): that needs a cab change
             if mem.arrived and bot.turnedAt ~= mem.arrived and (cur.platform == Line.OppositePlatform(mem.arrived) or cur.reverse
@@ -1157,7 +1163,8 @@ local function tick(bot)
     -- started it and stayed there): the train is theirs
     local seat = IsValid(head.DriverSeat) and head.DriverSeat:GetDriver()
     seat = IsValid(seat) and seat:IsPlayer() and seat or false
-    if bot.seatWas ~= nil and seat and seat ~= bot.seatWas and not bot.turn then
+    -- (never the player who started it: sitting down again to watch is fine)
+    if bot.seatWas ~= nil and seat and seat ~= bot.seatWas and seat ~= bot.owner and not bot.turn then
         say(c.id, "Машинист: в кабину сел машинист — передаю управление.")
         DR.Log(bot, "a player took the cab: handed over")
         DR.Stop(head, true)
@@ -1457,6 +1464,7 @@ concommand.Add("dispatcher_bot", function(ply)
     if not st or st.driver ~= ply then chat(ply, "Сядьте на место машиниста поезда, который должен вести бот.") return end
     local ok, err = DR.Start(st.head)
     if not ok then chat(ply, "Бот не может принять поезд: " .. err .. ".") return end
+    if DR.Bots[st.head] then DR.Bots[st.head].owner = ply end
     local trip = S.CurrentTrip(c)
     chat(ply, "Машинист-бот принял поезд" .. (trip and " и ведёт его по графику." or " (графика нет: остановки на каждой станции по " .. DWELL .. " с).")
         .. " Можно выйти из кабины. !бот_стоп — забрать управление.")
