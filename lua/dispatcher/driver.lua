@@ -1007,7 +1007,11 @@ local function run(bot, st, p)
         bot.elLevel = lvl
         -- The electric brake not coming in with the mark close: the driver's
         -- valve as well (and let it go again once the deceleration is there)
-        local backup = need > 0.9 or (lvl == -3 and since > 2 and dec < need * 0.7)
+        -- (below ~22 km/h the electric brake is weak whatever the position: at
+        -- Куликовская and Токоями T1 gave 0.05 m/s² at 17-18 km/h for 20 m and
+        -- the valve, on only at 15-18 m, left it 3-4 m past the mark)
+        local weak = v < 22 and since > 1.5 and dec < need * 0.5
+        local backup = need > 0.9 or weak or (lvl == -3 and since > 2 and dec < need * 0.7)
         if backup ~= (bot.pnBackup or false) then
             DR.Log(bot, Format("valve backup %s: need %.2f, dec %.2f, %.1f km/h, %.0f m", backup and "on" or "off", need, dec, v, d))
         end
