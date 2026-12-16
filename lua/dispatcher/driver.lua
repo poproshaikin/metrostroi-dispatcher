@@ -37,12 +37,25 @@ local DWELL       = 25     -- s at a platform without a timetable
 local DWELL_TURN  = 50     -- s at the last platform before a turnback dead end
 local LIGHTS_OFF_AFTER = 12 -- s after the doors opened there: saloon lights off
 local CREEP_MIN = 5          -- m short of the mark at a stand: draw up only from this far
+local CREEP_FAR = 25         -- m: farther than this, draw up through ARS's 4.5-6 km/h dead band on X2
+local CREEP_MAX = 3.0        -- km/h: closer, crawl under the dead band
 local MIN_OPEN = 12          -- s the doors stay open at least, even when running late
 local MIN_OPEN_TURN = 35     -- ...and before a dead end (everybody gets off; the saloon lights go off at 12 s)
 local CLOSE_AHEAD = 3      -- s before the departure the doors start closing (they take ~3 s)
 local BRAKE_LAG   = 2.5    -- s for the brake to come in after the handle moves
 local TURNOUT_SPEED = 20   -- km/h into / out of a dead end and over diverging switches
 local KV_MIN_HOLD = 0.8    -- s between controller moves (except a sharp brake)
+-- The electric brake takes 2-3 s to assemble and then bites much harder than
+-- the curve plans for (in game, 81-717 x5: T1 ~0.3 m/s², T1A 1.3 once КТ lit,
+-- T2 1.0-1.2). One more position only after it has had time to take effect.
+local EL_STEP_WAIT = 3.0   -- s before the next harder position (КТ not lit yet)
+local EL_STEP_KT   = 1.5   -- s ... with КТ lit (the brake is in and still too weak)
+local EL_EASE_WAIT = 0.6   -- s before a lighter position when it brakes too hard
+-- under the curve by this much with the mark still far: let the brake go
+local UNDER_CURVE  = 0.7
+-- stopping on the driver's valve (T1 + the valve) only from this close: the
+-- distance it needs at ~0.3 m/s² plus a margin (from 15 km/h: 37 m)
+local function lowStopDist(ms) return ms * ms / (2 * 0.3) + 8 end
 
 local function say(cid, text) Dispatcher.Comms.Say(cid, text) end
 
@@ -502,12 +515,17 @@ local function arsGuard(bot, st)
         DR.Log(bot, "autostop tripped (UAVAC open)")
     end
     -- ЛКВД lit at a stand and it does not go out with the handle in 0 (e.g. on
-    -- an up-grade): КВТ, then an ARS restart — what a driver does
-    if st.stopped and bot.lkvd and not bot.emerg and bot.wantTraction and CurTime() - bot.wantTraction < 1 then
+    -- an up-grade): КВТ, then an ARS restart — what a driver does. Dealt with
+    -- while the doors are open as well, not only once traction is wanted: it
+    -- lit drawing up to the mark and then held the departure ~25 s at every
+    -- station (15 s waiting + the restart).
+    local dwellOpen = bot.doorsState == "open"
+    if st.stopped and bot.lkvd and not bot.emerg
+        and ((bot.wantTraction and CurTime() - bot.wantTraction < 1) or dwellOpen) then
         bot.lkvdStuck = bot.lkvdStuck or CurTime()
         local t = CurTime() - bot.lkvdStuck
-        if t > 6 and t < 7.5 then wantKVT = true end
-        if t > 15 then
+        if t > 2 and t < 3.5 then wantKVT = true end
+        if t > 6 then
             -- ARS restart the full way: EPK disconnect valve closed FIRST (ARS
             -- switched off with the valve open dumps the line: the EPK tripped)
             bot.lkvdStuck = nil
@@ -806,6 +824,22 @@ local function run(bot, st, p)
         bot.braking, bot.lowStop, bot.elLevel = nil, nil, nil
         return
     end
+    -- Drawing up to the mark from a stand. ARS (БСМ/БИС of the 81-717) has a
+    -- dead band around 4.5-6 km/h where no speed relay holds: lingering there
+    -- on X1 drops КСР and РУВД and lights ЛКВД (it did at every draw-up, ARS
+    -- then braked the train to a stand and needed a restart). Pass through it
+    -- quickly on X2 when the mark is far, or crawl under it when it is close.
+    if p.creep and d and d >= STOP_OK and not bot.braking then
+        if d > CREEP_FAR then
+            if v < 9 then setKV(bot, 2) return end
+        elseif v < 1.5 then setKV(bot, 1) return
+        elseif v < CREEP_MAX then
+            if not bot.kv or bot.kv <= 0 then setKV(bot, 0) end   -- X1 kept until the cap, then coast
+            return
+        else
+            setKV(bot, 0) return
+        end
+    end
     if d and v < 1 and d >= STOP_OK then
         -- stopped short (the electric brake fades at low speed; an up-grade):
         -- close: creep up on X1; far (otherwise it can stand there holding T1):
@@ -813,17 +847,33 @@ local function run(bot, st, p)
         bot.braking, bot.lowStop, bot.elLevel = nil, nil, nil
         if d < 60 then setKV(bot, 1) return end
     end
+    -- Over-braked: well under the braking curve (or crawling) with the mark still
+    -- far. Let the brake go and run on (coasting, X1 near the mark) instead of
+    -- dying on T1 30-80 m short of it, as it did at every station on
+    -- Chapaevskaya: T1A bit at 1.3 m/s² and the valve stop began 80 m out.
+    if d and bot.braking and not bot.lowStop then
+        local ms = v / 3.6
+        local vc = math.sqrt(2 * DECEL * d) * 3.6
+        local under = v > PN_SPEED and d > 30 and v < vc * UNDER_CURVE
+        local crawl = v <= PN_SPEED and d > lowStopDist(ms) + 10
+        if under or crawl then
+            DR.Log(bot, Format("brake released: %.1f km/h, %.0f m to go (curve %.0f)", v, d, vc))
+            bot.braking, bot.elLevel = nil, nil
+            if bot.pneuOn then pneu(bot, 0) end
+            areq = 0   -- (and no new braking this tick)
+        end
+    end
     if d and (bot.braking or areq >= DECEL * 0.95) then
         local starting = not bot.braking
         bot.braking = true
         local ms = v / 3.6
         local dec = -(bot.acc or 0)
-        -- Low speed (or already stopping on the valve): handle in T1 — the brake
-        -- circuit stays assembled, УППС reads that wire (with the handle in 0
-        -- it gave ОЧ at the platform) — and the driver's valve does the
-        -- stopping, closed loop on the deceleration the train really has (the
-        -- cylinders fill and empty with a lag: let go early).
-        if v <= PN_SPEED or bot.lowStop then
+        -- Low speed close to the mark (or already stopping on the valve): handle
+        -- in T1 — the brake circuit stays assembled, УППС reads that wire (with
+        -- the handle in 0 it gave ОЧ at the platform) — and the driver's valve
+        -- does the stopping, closed loop on the deceleration the train really
+        -- has (the cylinders fill and empty with a lag: let go early).
+        if bot.lowStop or (v <= PN_SPEED and d <= lowStopDist(ms)) then
             bot.lowStop = true
             -- (aimed 1.5 m past the mark: in the last metres T1 and the cylinders
             -- still hold, it kept stopping 2-4 m short)
@@ -853,14 +903,21 @@ local function run(bot, st, p)
         -- a lot on the speed (seen: T1 at 30 km/h did nearly nothing for 160 m,
         -- then T2 threw it from 29 down to 10 well short of the mark). Step one
         -- position at a time, and give the circuit time to take effect.
+        -- (T1A / T2 give 1.0-1.3 m/s² once in: start on them only when much is needed)
         local need = ms * ms / (2 * math.max(d - ms * 0.8, 0.5))
-        local lvl = bot.elLevel or (need > 0.6 and -3 or need > 0.35 and -2 or -1)
-        if starting then lvl = need > 0.6 and -3 or need > 0.35 and -2 or -1; bot.elT = CurTime() end
-        if CurTime() - (bot.elT or 0) > 1.5 then
-            if dec < need * 0.85 and lvl > -3 then lvl = lvl - 1; bot.elT = CurTime()
-            elseif dec > need * 1.25 and lvl < -1 then lvl = lvl + 1; bot.elT = CurTime()
-            elseif dec > need * 1.25 and (need < 0.08 or (dec > need * 1.6 and v > PN_SPEED + 3)) then lvl = 0; bot.elT = CurTime()
-            elseif lvl == 0 and dec < need * 0.85 then lvl = -1; bot.elT = CurTime() end
+        local first = need > 1.0 and -3 or need > 0.7 and -2 or -1
+        local lvl = bot.elLevel or first
+        if starting then lvl = first; bot.elT = CurTime() end
+        local since = CurTime() - (bot.elT or 0)
+        local ktLit = bot.head.Panel and (bot.head.Panel.KT or 0) > 0.5
+        if dec < need * 0.85 and lvl > -3 and since > (ktLit and EL_STEP_KT or EL_STEP_WAIT) then
+            lvl = lvl - 1; bot.elT = CurTime()
+        elseif dec > need * 1.25 and lvl < -1 and since > EL_EASE_WAIT then
+            lvl = lvl + 1; bot.elT = CurTime()
+        elseif dec > need * 1.25 and since > EL_EASE_WAIT and (need < 0.08 or (dec > need * 1.6 and v > PN_SPEED + 3)) then
+            lvl = 0; bot.elT = CurTime()
+        elseif lvl == 0 and dec < need * 0.85 and since > EL_STEP_KT then
+            lvl = -1; bot.elT = CurTime()
         end
         bot.elLevel = lvl
         if bot.pneuOn then pneu(bot, 0) end
@@ -876,8 +933,9 @@ local function run(bot, st, p)
     elseif v > vt + 3 or (gaining and v > vt) then setKV(bot, -1)
     elseif v < vt - 5 then
         if bot.kv and bot.kv < 0 then setKV(bot, 0) return end
-        -- drawing up to a mark close ahead: X1 only (X2 ran it up to 9 km/h)
-        setKV(bot, (d and d < 60) and 1 or vt > 45 and 3 or 2)
+        -- drawing up to a mark close ahead (or on after the brake was let go
+        -- short of it): X1 only (X2 ran it up to 9 km/h)
+        setKV(bot, (d and d < 100) and 1 or vt > 45 and 3 or 2)
     elseif v >= vt - 1.5 then setKV(bot, 0)
     elseif bot.kv and bot.kv < 0 then setKV(bot, 0) end
 end
@@ -923,7 +981,7 @@ local function tick(bot)
     local p = plan(bot, c, st)
     bot.st, bot.p = st, p
     if rpGuard(bot, st) then return end
-    if arsGuard(bot, st) then return end
+    if arsGuard(bot, st) then bot.creepT = nil return end   -- (a recovery is no "does not move")
     -- stopped short of the mark, the doors not opened yet: draw up first
     -- (the dispatcher counts the arrival within its tolerance already)
     -- (a few metres short is fine; and if the train does not get going on X1
@@ -942,7 +1000,7 @@ local function tick(bot)
         else
             bot.creepT = nil
         end
-        run(bot, st, { platform = p.platform, stop = true })
+        run(bot, st, { platform = p.platform, stop = true, creep = true })
         return
     end
     bot.creepT = nil
