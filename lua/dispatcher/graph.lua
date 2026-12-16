@@ -457,12 +457,8 @@ function G.NormalDir(P)
 end
 
 local function nearStation(P, x)
-    local best, bestD
-    for _, pl in ipairs(P.platforms) do
-        local d = math.abs((pl.xEnd or 0) - x)
-        if not pl.siding and (not bestD or d < bestD) then best, bestD = pl, d end
-    end
-    return best and Format("%s, %.0f м", best.station.name, bestD) or "?"
+    local pl, d = Line.NearestPlatform(P.id, x)
+    return pl and Format("%s, %.0f м", pl.station.name, d) or "?"
 end
 
 -- { { from, to, x, toX, dir, toDir, wrong, how, signal, switches } ... }

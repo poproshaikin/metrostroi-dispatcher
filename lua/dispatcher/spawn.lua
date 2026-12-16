@@ -493,17 +493,9 @@ end
 local function trainLength(consist) return Dispatcher.Line.TrainLength(consist) end
 
 local function stationBetween(path, x, s)
-    -- names of the platforms just behind and ahead of x on this path, in travel direction
-    local back, ahead, db, da = nil, nil, math.huge, math.huge
-    for _, st in ipairs(Line.GetStations()) do
-        for _, pl in pairs(st.platforms) do
-            if pl.path == path then
-                local d = (pl.xEnd - x) * s
-                if d >= 0 and d < da then da, ahead = d, pl end
-                if d < 0 and -d < db then db, back = -d, pl end
-            end
-        end
-    end
+    -- the platforms just behind and ahead of x on this path, in travel direction
+    local back = Line.NearestPlatform(path.id, x, { ahead = -s })
+    local ahead = Line.NearestPlatform(path.id, x, { ahead = s })
     return back, ahead
 end
 

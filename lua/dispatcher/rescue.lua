@@ -65,12 +65,8 @@ local function spanOn(cars, path)
 end
 
 local function placeName(P, x)
-    local best, bestD
-    for _, pl in ipairs(P.platforms) do
-        local d = math.abs((pl.xEnd or 0) - x)
-        if not pl.siding and (not bestD or d < bestD) then best, bestD = pl, d end
-    end
-    return best and best.station.name or ("путь #" .. P.id)
+    local pl = Line.NearestPlatform(P.id, x)
+    return pl and pl.station.name or ("путь #" .. P.id)
 end
 
 local function brokenOf(c)
@@ -122,12 +118,7 @@ local function depotGoals(g)
     return list
 end
 
-local function pathName(P)
-    for _, sd in ipairs(Line.GetSidings()) do
-        if sd.path and sd.path.id == P.id then return Format("%s (путь #%d)", sd.name, P.id) end
-    end
-    return "путь #" .. P.id
-end
+local function pathName(P) return Line.PathName(P.id) end
 
 local function findLink(S, r)
     for _, L in ipairs(G.Get().links) do

@@ -96,22 +96,7 @@ end
 -- dir (+1/-1, optional): the way a train runs there (the target signal's). Then
 -- only what lies ahead that way counts: ZRGL1 stands 105 m from Заря т3 but
 -- faces the platform, so its route leads to Заря путь I, not into т3.
-local function placeAt(P, x, dir)
-    for _, sd in ipairs(Line.GetSidings()) do
-        if sd.path and sd.path.id == P.id and sd.xEnd and math.abs(sd.xEnd - x) < 400 then
-            if not dir or ((sd.dir and 1 or -1) == dir and (sd.xEnd - x) * dir > -20) then return sd.name, true end
-        end
-    end
-    local best, bestD
-    for _, pl in ipairs(P.platforms) do
-        local d = math.abs((pl.xEnd or 0) - x)
-        local ahead = not dir or ((pl.dir and 1 or -1) == dir and ((pl.xEnd or 0) - x) * dir > -20)
-        if not pl.siding and ahead and (not bestD or d < bestD) then best, bestD = pl, d end
-    end
-    if best and bestD < 1500 then return best.station.name .. " (путь " .. (best.index or "?") .. ")" end
-    if P.kind == "depotlink" then return "путь #" .. P.id .. " (к депо)" end
-    return "путь #" .. P.id
-end
+local function placeAt(P, x, dir) return Line.PlaceName(P.id, x, dir, P.kind == "depotlink") end
 
 local function describeTarget(S, r)
     if r.target then

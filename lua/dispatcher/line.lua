@@ -65,6 +65,56 @@ function Line.Dur(s)
     return Format("%d мин %02d с", m, s % 60)
 end
 
+-- The station platform nearest to point x on track path pathId (sidings never):
+-- platform, distance along the path (m). opts:
+--   ahead   = +1 / -1: only platforms that way along the path from x (their stop mark)
+--   sameDir = +1 / -1: only platforms used in that direction of travel (a little
+--             slack: 20 m behind x still counts)
+--   maxDist = m
+function Line.NearestPlatform(pathId, x, opts)
+    opts = opts or {}
+    local best, bestD
+    for _, st in ipairs(Line.GetStations()) do
+        for _, pl in pairs(st.platforms) do
+            if pl.siding or not pl.path or pl.path.id ~= pathId then continue end
+            local dx = (pl.xEnd or 0) - x
+            if opts.ahead and dx * opts.ahead < 0 then continue end
+            if opts.sameDir and ((pl.dir and 1 or -1) ~= opts.sameDir or dx * opts.sameDir <= -20) then continue end
+            local d = math.abs(dx)
+            if (not opts.maxDist or d <= opts.maxDist) and (not bestD or d < bestD) then best, bestD = pl, d end
+        end
+    end
+    return best, bestD
+end
+
+-- The marked turnback dead end on track path pathId (nearest to x within 400 m,
+-- the train's way when dir is given), or nil
+function Line.SidingOnPath(pathId, x, dir)
+    for _, sd in ipairs(Line.GetSidings()) do
+        if sd.path and sd.path.id == pathId and sd.xEnd and (not x or math.abs(sd.xEnd - x) < 400) then
+            if not dir or ((sd.dir and 1 or -1) == dir and (sd.xEnd - x) * dir > -20) then return sd end
+        end
+    end
+end
+
+-- A place on the line for messages: a dead end there, else "Станция (путь N)"
+-- within 1500 m, else "путь #id". Second value: true for a dead end.
+function Line.PlaceName(pathId, x, dir, depotLink)
+    local sd = Line.SidingOnPath(pathId, x, dir)
+    if sd then return sd.name, true end
+    local pl = Line.NearestPlatform(pathId, x, { sameDir = dir, maxDist = 1500 })
+    if pl then return pl.station.name .. " (путь " .. (pl.index or "?") .. ")" end
+    if depotLink then return "путь #" .. pathId .. " (к депо)" end
+    return "путь #" .. pathId
+end
+
+-- A track path for messages: "Заря т4 (путь #17)" for a dead end's, else "путь #17"
+function Line.PathName(pathId)
+    local sd = Line.SidingOnPath(pathId)
+    if sd then return Format("%s (путь #%d)", sd.name, pathId) end
+    return "путь #" .. pathId
+end
+
 -- May this player run the dispatcher's admin commands? (the server console too)
 function Line.IsAdmin(ply)
     return not IsValid(ply) or game.SinglePlayer() or ply:IsSuperAdmin()
