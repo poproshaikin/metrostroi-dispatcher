@@ -1117,7 +1117,8 @@ local function stopRec(bot, st, p)
         stopWrite(bot, r, r.tGo and "ok" or r.tStop and (r.tDoors and "ok" or "no doors") or "passed")
         r = nil
     end
-    if not pl or not p.stop or pl.siding or pl.depot then return end
+    -- (at the platform the plan is a dwell, not a stop: the doors are seen there)
+    if not pl or not (p.stop or (p.dwell and r)) or pl.siding or pl.depot then return end
     local d = st.stop == pl and st.distToStop or (p.overrun and -p.overrun) or nil
     if not r then
         if not d or d > 400 or (st.stopped and not p.dwell and d > 60) then return end
