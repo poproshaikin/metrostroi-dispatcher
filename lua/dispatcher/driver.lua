@@ -56,7 +56,8 @@ local EL_EASE_WAIT = 0.6   -- s before a lighter position when it brakes too har
 local UNDER_CURVE  = 0.7
 -- stopping on the driver's valve (T1 + the valve) only from this close: the
 -- distance it needs at ~0.3 m/s² plus a margin (from 15 km/h: 37 m)
-local function lowStopDist(ms) return ms * ms / (2 * 0.4) + 8 end
+local PN_DECEL = 0.4     -- m/s², the valve stop planned from PN_SPEED
+local function lowStopDist(ms) return ms * ms / (2 * PN_DECEL) + 8 end
 
 local function say(cid, text) Dispatcher.Comms.Say(cid, text) end
 
@@ -217,6 +218,17 @@ end
 -- 45 m on T1–T3, 4 m past the mark; T1 0.05 m/s² at 17-18 km/h for 20 m at
 -- Куликовская and Токоями): the pneumatic brake takes over
 local PN_SPEED = 25
+-- Two-stage stop: the electric brake takes the train down to PN_SPEED by
+-- HANDOVER m before the mark (it need not be precise), the driver's valve
+-- stops it from there — always from the same speed and distance, so the
+-- stops come out alike (one curve to the mark left the electric brake to
+-- do the last metres at 15-25 km/h, where it does next to nothing)
+local HANDOVER = lowStopDist(PN_SPEED / 3.6)
+local function stopCurve(d)   -- km/h allowed d m before the mark
+    if d <= HANDOVER then return math.sqrt(2 * PN_DECEL * math.max(d - 8, 0)) * 3.6 end
+    local vh = PN_SPEED / 3.6
+    return math.sqrt(vh * vh + 2 * DECEL * (d - HANDOVER)) * 3.6
+end
 local PN_TARGET = { 4.5, 4.1, 3.7 }
 function pneu(bot, level)
     local head, pn = bot.head, bot.head.Pneumatic
@@ -890,8 +902,12 @@ local function run(bot, st, p)
         local ms = v / 3.6
         local lag = bot.braking and 0.8 or BRAKE_LAG
         local de = d - ms * lag
-        vt = math.min(vt, math.sqrt(2 * DECEL * math.max(de - 0.3, 0)) * 3.6)
-        areq = ms * ms / (2 * math.max(de, 0.5))
+        vt = math.min(vt, stopCurve(math.max(de - 0.3, 0)))
+        -- (the electric stage: down to PN_SPEED at the handover point; inside it
+        -- the valve stop below begins by itself, faster than PN_SPEED: to the mark)
+        local vh = PN_SPEED / 3.6
+        if de > HANDOVER then areq = (ms * ms - vh * vh) / (2 * (de - HANDOVER))
+        elseif v > PN_SPEED then areq = ms * ms / (2 * math.max(de, 0.5)) end
     end
 
     if d and d < 0.4 then
@@ -936,17 +952,19 @@ local function run(bot, st, p)
     -- Chapaevskaya: T1A bit at 1.3 m/s² and the valve stop began 80 m out.
     if d and bot.braking and not bot.lowStop then
         local ms = v / 3.6
-        local vc = math.sqrt(2 * DECEL * d) * 3.6
+        local vc = stopCurve(d)
         local under = v > PN_SPEED and d > 30 and v < vc * UNDER_CURVE
         local crawl = v <= PN_SPEED and d > lowStopDist(ms) + 10
-        if under or crawl then
+        -- (the electric stage done before the handover point: coast up to it)
+        local done1 = d > HANDOVER + 10 and v <= PN_SPEED + 1
+        if under or crawl or done1 then
             DR.Log(bot, Format("brake released: %.1f km/h, %.0f m to go (curve %.0f)", v, d, vc))
             bot.braking, bot.elLevel = nil, nil
             if bot.pneuOn then pneu(bot, 0) end
             areq = 0   -- (and no new braking this tick)
         end
     end
-    if d and (bot.braking or areq >= DECEL * 0.95) then
+    if d and (bot.braking or areq >= DECEL * 0.95 or (v <= PN_SPEED and d <= lowStopDist(v / 3.6))) then
         local starting = not bot.braking
         bot.braking = true
         local ms = v / 3.6
@@ -987,7 +1005,12 @@ local function run(bot, st, p)
         -- then T2 threw it from 29 down to 10 well short of the mark). Step one
         -- position at a time, and give the circuit time to take effect.
         -- (T1A / T2 give 1.0-1.3 m/s² once in: start on them only when much is needed)
-        local need = ms * ms / (2 * math.max(d - ms * 0.8, 0.5))
+        -- (what the electric stage needs: down to PN_SPEED at the handover
+        -- point; already inside it and still faster: to the mark)
+        local vh, dh = PN_SPEED / 3.6, d - HANDOVER
+        local need
+        if ms > vh and dh > ms * 0.8 + 5 then need = (ms * ms - vh * vh) / (2 * math.max(dh - ms * 0.8, 0.5))
+        else need = ms * ms / (2 * math.max(d - ms * 0.8, 0.5)) end
         local first = need > 1.0 and -3 or need > 0.7 and -2 or -1
         local lvl = bot.elLevel or first
         if starting then lvl = first; bot.elT = CurTime() end
@@ -1037,6 +1060,72 @@ local function run(bot, st, p)
     elseif bot.kv and bot.kv < 0 then setKV(bot, 0) end
 end
 
+--------------------------------------------------------------------------------
+-- Stop summary: one line per platform stop in data/dispatcher/bot_stops.csv
+-- (and the console), to tune the braking on many stops, not by eye
+--------------------------------------------------------------------------------
+local STOPS_FILE = "dispatcher/bot_stops.csv"
+local STOPS_HEAD = "time;map;train;station;platform;v300;brakeD;brakeV;handD;handV;firstErr;finalErr;"
+    .. "toDoors;doorsOpen;closedToGo;released;valveBackup;lkvd;noCode;drawUp;result\n"
+
+local function num(x, f) return x and Format(f or "%.1f", x) or "" end
+
+local function stopWrite(bot, r, result)
+    bot.rec = nil
+    if not r.v300 and not r.tStop then return end   -- (picked up too close to tell)
+    local line = table.concat({
+        os.date("%Y-%m-%d %H:%M:%S"), game.GetMap(), tostring(bot.cid), tostring(r.pl.title or "?"), tostring(r.pl.index or ""),
+        num(r.v300), num(r.brakeD, "%.0f"), num(r.brakeV), num(r.handD, "%.0f"), num(r.handV),
+        num(r.firstErr), num(r.finalErr),
+        num(r.tDoors and r.tStop and r.tDoors - r.tStop), num(r.tClosed and r.tDoors and r.tClosed - r.tDoors),
+        num(r.tGo and r.tClosed and r.tGo - r.tClosed),
+        tostring(r.released), r.backup and "1" or "0", r.lkvd and "1" or "0", r.noCode and "1" or "0",
+        r.drawUp and "1" or "0", result }, ";")
+    if not file.Exists(STOPS_FILE, "DATA") then file.CreateDir("dispatcher"); file.Write(STOPS_FILE, STOPS_HEAD) end
+    file.Append(STOPS_FILE, line .. "\n")
+    DR.Log(bot, Format("stop at %s: %s, first %s m, final %s m (+ short / - past), braking from %s m at %s km/h, "
+        .. "valve from %s m at %s, doors after %s s, off %s s after closing%s%s%s",
+        tostring(r.pl.title), result, num(r.firstErr), num(r.finalErr), num(r.brakeD, "%.0f"), num(r.brakeV, "%.0f"),
+        num(r.handD, "%.0f"), num(r.handV, "%.0f"), num(r.tDoors and r.tStop and r.tDoors - r.tStop),
+        num(r.tGo and r.tClosed and r.tGo - r.tClosed), r.lkvd and ", ЛКВД" or "", r.noCode and ", code lost" or "",
+        r.drawUp and ", drew up" or ""))
+end
+
+local function stopRec(bot, st, p)
+    local r = bot.rec
+    local pl = p.platform
+    -- the target changed: the stop is over (or the train never stopped there)
+    if r and pl ~= r.pl then
+        stopWrite(bot, r, r.tGo and "ok" or r.tStop and (r.tDoors and "ok" or "no doors") or "passed")
+        r = nil
+    end
+    if not pl or not p.stop or pl.siding or pl.depot then return end
+    local d = st.stop == pl and st.distToStop or (p.overrun and -p.overrun) or nil
+    if not r then
+        if not d or d > 400 or (st.stopped and not p.dwell and d > 60) then return end
+        r = { pl = pl, released = 0 }
+        bot.rec = r
+    end
+    local now = CurTime()
+    if d and not r.v300 and d <= 300 and not r.tStop then r.v300 = st.speed end
+    if not r.tStop then
+        if bot.braking and not r.brakeD and d then r.brakeD, r.brakeV = d, st.speed end
+        if bot.lowStop and not r.handD and d then r.handD, r.handV = d, st.speed end
+        if r.wasBraking and not bot.braking and not st.stopped then r.released = r.released + 1 end
+        r.wasBraking = bot.braking
+        if bot.pnBackup then r.backup = true end
+        local lim = DR.ArsLimit(bot.head)
+        if (lim == nil or lim == 0) and not st.stopped and d and d > 0 then r.noCode = true end
+    end
+    if bot.lkvd and not r.tGo then r.lkvd = true end
+    -- (a stand at a red signal on the approach is no stop)
+    if st.stopped and not r.tStop and d and (d < 60 or p.dwell) then r.tStop, r.firstErr = now, d end
+    if r.tStop and not r.tDoors and not st.stopped then r.drawUp = true end
+    if bot.doorsState == "open" and not r.tDoors then r.tDoors, r.finalErr = now, d end
+    if bot.doorsState == "closed" and r.tDoors and not r.tClosed then r.tClosed = now end
+    if r.tClosed and not r.tGo and st.speed > 1 then r.tGo = now end
+end
+
 local function tick(bot)
     local head = bot.head
     local c
@@ -1077,6 +1166,7 @@ local function tick(bot)
 
     local p = plan(bot, c, st)
     bot.st, bot.p = st, p
+    stopRec(bot, st, p)
     if rpGuard(bot, st) then return end
     if arsGuard(bot, st) then bot.creepT = nil return end   -- (a recovery is no "does not move")
     -- stopped short of the mark, the doors not opened yet: draw up first
