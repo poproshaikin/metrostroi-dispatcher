@@ -11,7 +11,7 @@ local function out(ply, text)
 end
 
 local function allowed(ply)
-    return not IsValid(ply) or game.SinglePlayer() or ply:IsSuperAdmin()
+    return Dispatcher.Line.IsAdmin(ply)
 end
 
 local function plName(pl)
@@ -581,7 +581,7 @@ end)
 -- many train cars exist (forgotten / stuck trains are a common cause of lag).
 --------------------------------------------------------------------------------
 concommand.Add("dispatcher_off", function(ply)
-    if IsValid(ply) and not (game.SinglePlayer() or ply:IsSuperAdmin()) then return end
+    if not Dispatcher.Line.IsAdmin(ply) then return end
     local nh = 0
     for event, tbl in pairs(hook.GetTable()) do
         for name in pairs(table.Copy(tbl)) do
@@ -603,7 +603,7 @@ end)
 -- dispatcher_trains (chat: !поезда): every train on the server, where it is
 --------------------------------------------------------------------------------
 concommand.Add("dispatcher_trains", function(ply)
-    if IsValid(ply) and not (game.SinglePlayer() or ply:IsSuperAdmin()) then return end
+    if not Dispatcher.Line.IsAdmin(ply) then return end
     local list = Line.GetConsists()
     Dispatcher.Chat(ply, Format("[Dispatcher] Поездов: %d", #list))
     for i, c in ipairs(list) do

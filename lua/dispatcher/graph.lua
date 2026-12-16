@@ -24,7 +24,7 @@ local G = Dispatcher.Graph or {}
 Dispatcher.Graph = G
 G.VERSION = 10 -- bump when the graph's structure changes (rebuilds a cached one after a reload)
 
-local U2M = 0.01905
+local U2M = Dispatcher.Line.U2M
 local SWITCH_RADIUS = 50   -- m: a switch this close to a junction belongs to it
 local DEPOT_LINK_RADIUS = 300   -- m: a path end this close to a depot track leads into the depot
 
@@ -436,7 +436,7 @@ function G.Marks()
 end
 
 concommand.Add("dispatcher_graph", function(ply)
-    if IsValid(ply) and not (game.SinglePlayer() or ply:IsSuperAdmin()) then return end
+    if not Dispatcher.Line.IsAdmin(ply) then return end
     G.g = nil   -- rebuild: the network may have changed
     for _, l in ipairs(G.Describe()) do Dispatcher.Chat(ply, l, HUD_PRINTCONSOLE) end
     if IsValid(ply) then Dispatcher.Chat(ply, "[Dispatcher] Граф путей — в консоли (~). Стрелки на метках: !метки") end

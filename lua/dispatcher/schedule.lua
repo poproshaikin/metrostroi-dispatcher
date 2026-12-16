@@ -109,10 +109,7 @@ end
 -- (!рейс, orders) before building; turnbacks only use dead ends it fits in.
 S.PlanLen = nil
 function S.TrainLength(consist)
-    local L = 0
-    for _, w in ipairs(consist and consist.wagons or {}) do
-        if IsValid(w) then L = L + (w:OBBMaxs().x - w:OBBMins().x) * 0.01905 + 1 end
-    end
+    local L = Line.TrainLength(consist)
     return L > 0 and L or nil
 end
 

@@ -140,13 +140,7 @@ hook.Add("MetrostroiSave_Load", "Dispatcher", function(ext, cars)
 end)
 
 -- Tell the driver when he takes the seat of a train with a restored timetable
-local function dur(s)
-    s = math.Round(s)
-    if s < 60 then return s .. " с" end
-    local h, m = math.floor(s / 3600), math.floor(s % 3600 / 60)
-    if h > 0 then return Format("%d ч %02d мин", h, m) end
-    return Format("%d мин %02d с", m, s % 60)
-end
+local function dur(s) return Dispatcher.Line.Dur(s) end
 
 hook.Add("PlayerEnteredVehicle", "Dispatcher_Restored", function(ply)
     timer.Simple(1.5, function()

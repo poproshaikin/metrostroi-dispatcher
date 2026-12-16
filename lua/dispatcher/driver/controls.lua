@@ -219,10 +219,7 @@ function DR.ArsLimit(head)
     return lim
 end
 
-local function cabSign(head)
-    if not IsValid(head.DriverSeat) then return 1 end
-    return head:WorldToLocal(head.DriverSeat:GetPos()).x >= 0 and 1 or -1
-end
+local function cabSign(head) return Line.CabSign(head) end
 
 -- Is the platform on the cab's left? Metrostroi's own rule for its passengers
 -- (gmod_track_platform): the markers lie on the track, the platform entity on

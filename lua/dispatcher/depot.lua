@@ -22,7 +22,7 @@ local Line = Dispatcher.Line
 local D = Dispatcher.Depot or {}
 Dispatcher.Depot = D
 
-local U2M       = 0.01905
+local U2M = Dispatcher.Line.U2M
 local DEPOT_TOL = 5       -- m along the track outside the marks still counted
 local LATERAL   = 80      -- units (~1.5 m) from the track axis
 local VERTICAL  = 120     -- units
@@ -139,15 +139,7 @@ function D.Entry() return platformByKey(D.Data().entry) end
 -- Geometry
 --------------------------------------------------------------------------------
 -- World position of the cab end of the head wagon (same reference as Line)
-function D.CabEnd(head)
-    local cabSign = 1
-    if IsValid(head.DriverSeat) then
-        cabSign = head:WorldToLocal(head.DriverSeat:GetPos()).x >= 0 and 1 or -1
-    end
-    local fx = cabSign > 0 and head:OBBMaxs().x or head:OBBMins().x
-    if math.abs(fx) < 300 or math.abs(fx) > 700 then fx = 470 * cabSign end
-    return head:LocalToWorld(Vector(fx, 0, 0))
-end
+D.CabEnd = Dispatcher.Line.CabEnd   -- (one copy, in line.lua)
 
 -- Along-track coordinate (metres from A) of a point, or nil if it is off this track
 local function project(t, p)
@@ -261,7 +253,7 @@ hook.Add("Think", "Dispatcher_DepotEvents", function()
             mem.depotState = s
             -- learn where the depot is entered from
             if not D.Data().entry and mem.passed then D.SetEntry(mem.passed) end
-            hook.Run("Dispatcher_Arrive", c, nil, s.track, nil)
+            hook.Run("Dispatcher_Arrive", c, Line.GetState(c), s.track, nil)   -- (st as from Line: nil was a trap for every handler)
         elseif mem.depotArrived then
             if stopped then
                 mem.depotMove = nil
@@ -271,7 +263,7 @@ hook.Add("Think", "Dispatcher_DepotEvents", function()
             if mem.depotMove and not (s and s.full and s.track == mem.depotArrived) then
                 local t = mem.depotArrived
                 mem.depotArrived, mem.fromDepot = nil, t
-                hook.Run("Dispatcher_Depart", c, nil, t, mem.depotMove)
+                hook.Run("Dispatcher_Depart", c, Line.GetState(c), t, mem.depotMove)
                 mem.depotMove = nil
             end
         end

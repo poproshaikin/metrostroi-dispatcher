@@ -27,6 +27,48 @@ local CAB_FRONT    = 470      -- local X of the wagon's cab end, units
 local STOP_OVERRUN = 15       -- metres past the stop mark still counted "at platform"
 local OVERRUN_BACK = 60       -- metres past it a driver may still back up to the mark (not a missed stop)
 Line.STOP_OVERRUN, Line.OVERRUN_BACK = STOP_OVERRUN, OVERRUN_BACK
+Line.U2M = U2M
+
+--------------------------------------------------------------------------------
+-- Small helpers every module uses (each module had its own copy)
+--------------------------------------------------------------------------------
+-- Length of a wagon / of a list of wagons or a consist, metres (+1 m per coupling)
+function Line.CarLength(w) return (w:OBBMaxs().x - w:OBBMins().x) * U2M + 1 end
+function Line.TrainLength(consistOrWagons)
+    local list = consistOrWagons and (consistOrWagons.wagons or consistOrWagons) or {}
+    local L = 0
+    for _, w in ipairs(list) do if IsValid(w) then L = L + Line.CarLength(w) end end
+    return L
+end
+
+-- Which end of the wagon its cab is (+1 / -1: the driver seat's local X), and
+-- the world point of that end (from the wagon's own bounds, they differ per
+-- series; odd bounds: CAB_FRONT)
+function Line.CabSign(head)
+    if not IsValid(head.DriverSeat) then return 1 end
+    return head:WorldToLocal(head.DriverSeat:GetPos()).x >= 0 and 1 or -1
+end
+function Line.CabEnd(head)
+    local cabSign = Line.CabSign(head)
+    local fx = cabSign > 0 and head:OBBMaxs().x or head:OBBMins().x
+    if math.abs(fx) < 300 or math.abs(fx) > 700 then fx = CAB_FRONT * cabSign end
+    return head:LocalToWorld(Vector(fx, 0, 0))
+end
+
+-- A duration for messages: "45 с", "3 мин 05 с", "1 ч 02 мин"
+function Line.Dur(s)
+    s = math.Round(math.abs(s))
+    if s < 60 then return s .. " с" end
+    local h, m = math.floor(s / 3600), math.floor(s % 3600 / 60)
+    if h > 0 then return Format("%d ч %02d мин", h, m) end
+    if s % 60 == 0 then return m .. " мин" end
+    return Format("%d мин %02d с", m, s % 60)
+end
+
+-- May this player run the dispatcher's admin commands? (the server console too)
+function Line.IsAdmin(ply)
+    return not IsValid(ply) or game.SinglePlayer() or ply:IsSuperAdmin()
+end
 local STOP_SPEED   = 1.5      -- km/h, below this the train is "stopped" (physics jitter at rest)
 local MOVE_SPEED   = 2        -- km/h, above this a stopped train "started moving"
 local SIDING_ACCEPT = 80      -- metres short of a siding's stop mark still counted "in the siding"
@@ -699,11 +741,6 @@ function computeState(consist)
     local head, driver = findHead(consist)
     if not IsValid(head) then return end
 
-    -- Which end is the cab: driver seat local X sign
-    local cabSign = 1
-    if IsValid(head.DriverSeat) then
-        cabSign = head:WorldToLocal(head.DriverSeat:GetPos()).x >= 0 and 1 or -1
-    end
 
     local st = {
         consist = consist,
@@ -723,10 +760,8 @@ function computeState(consist)
 
     -- Near switches / parallel tracks several track paths can be under the cab.
     -- Pick: the one along a platform > the one we were on before > the nearest.
-    -- Cab end from the wagon's own bounds (differs per series), not a constant
-    local fx = cabSign > 0 and head:OBBMaxs().x or head:OBBMins().x
-    if math.abs(fx) < 300 or math.abs(fx) > 700 then fx = CAB_FRONT * cabSign end   -- odd bounds: fallback
-    local front = head:LocalToWorld(Vector(fx, 0, 0))
+    local cabSign = Line.CabSign(head)
+    local front = Line.CabEnd(head)
     local positions = Metrostroi.GetPositionOnTrack(front, head:GetAngles())
     st.onTrack = positions[1] ~= nil
     if not st.onTrack then return st end

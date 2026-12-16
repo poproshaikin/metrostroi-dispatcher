@@ -19,7 +19,7 @@ Dispatcher.Routes = R
 
 local cvAuto = CreateConVar("dispatcher_autoroutes", "1", FCVAR_ARCHIVE, "Set routes at route signals automatically")
 
-local U2M = 0.01905
+local U2M = Dispatcher.Line.U2M
 local AUTO_DIST     = 800   -- m: route signal this close ahead -> set the route (ARS codes drop a block before it)
 local ASK_DIST      = 900   -- m: !маршрут looks this far ahead
 local SWITCH_BUSY   = 25    -- m: a car this close to a switch blocks throwing it

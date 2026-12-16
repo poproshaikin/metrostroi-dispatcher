@@ -50,11 +50,7 @@ function Comms.Say(cid, text)
     end
 end
 
-local function dur(s)
-    s = math.Round(math.abs(s))
-    if s < 60 then return s .. " с" end
-    return Format("%d:%02d", math.floor(s / 60), s % 60)
-end
+local function dur(s) return Dispatcher.Line.Dur(s) end
 
 local function stName(stop) return stop.platform.title end
 
@@ -212,7 +208,7 @@ end)
 
 concommand.Add("dispatcher_help", function(ply)
     local lines = table.Copy(HELP)
-    if not IsValid(ply) or game.SinglePlayer() or ply:IsSuperAdmin() then
+    if Dispatcher.Line.IsAdmin(ply) then
         for _, l in ipairs(HELP_ADMIN) do lines[#lines + 1] = l end
     end
     for _, l in ipairs(lines) do

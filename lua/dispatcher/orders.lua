@@ -42,12 +42,7 @@ local function trackName(pl) return pl.index == 1 and "I" or "II" end
 local function T(t) return Line.FormatTime(t) end
 local function pick(t) return t[math.random(#t)] end
 
-local function dur(s)
-    s = math.Round(s)
-    if s < 60 then return s .. " с" end
-    if s % 60 == 0 then return (s / 60) .. " мин" end
-    return Format("%d мин %d с", math.floor(s / 60), s % 60)
-end
+local function dur(s) return Dispatcher.Line.Dur(s) end
 
 -- Stations where a turnback is possible on this map
 function O.IsTurnbackStation(station)

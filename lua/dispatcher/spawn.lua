@@ -15,7 +15,7 @@ local Line = Dispatcher.Line
 local SP = Dispatcher.Spawn or {}
 Dispatcher.Spawn = SP
 
-local U2M = 0.01905
+local U2M = Dispatcher.Line.U2M
 
 -- Series that couple with each other (standard Metrostroi coupler). Head car,
 -- intermediate car, year (approximate start of production / modernisation).
@@ -490,11 +490,7 @@ end
 --------------------------------------------------------------------------------
 -- Broken train ahead
 --------------------------------------------------------------------------------
-local function trainLength(consist)
-    local L = 0
-    for _, w in ipairs(consist.wagons) do L = L + (w:OBBMaxs().x - w:OBBMins().x) * U2M + 1 end
-    return L
-end
+local function trainLength(consist) return Dispatcher.Line.TrainLength(consist) end
 
 local function stationBetween(path, x, s)
     -- names of the platforms just behind and ahead of x on this path, in travel direction
@@ -568,7 +564,7 @@ end
 --------------------------------------------------------------------------------
 concommand.Add("dispatcher_spawn_broken", function(ply, _, args)
     if not IsValid(ply) then return end
-    if not (game.SinglePlayer() or ply:IsSuperAdmin()) then
+    if not Dispatcher.Line.IsAdmin(ply) then
         Dispatcher.Chat(ply, "[Dispatcher] Только суперадмин.") return
     end
     local c = Line.GetPlayerConsist(ply)
@@ -592,7 +588,7 @@ concommand.Add("dispatcher_spawn_broken", function(ply, _, args)
 end)
 
 concommand.Add("dispatcher_remove_broken", function(ply)
-    if IsValid(ply) and not (game.SinglePlayer() or ply:IsSuperAdmin()) then return end
+    if not Dispatcher.Line.IsAdmin(ply) then return end
     local n = SP.RemoveSpawned()
     Dispatcher.Chat(ply, Format("[Dispatcher] Убрано вагонов неисправных поездов: %d.", n))
 end)
@@ -600,7 +596,7 @@ end)
 -- Command: dispatcher_repair_broken (chat: !неисправный_починить) — the dispatcher's
 -- broken trains get their motors back (for testing a spawned train by driving it)
 concommand.Add("dispatcher_repair_broken", function(ply)
-    if IsValid(ply) and not (game.SinglePlayer() or ply:IsSuperAdmin()) then return end
+    if not Dispatcher.Line.IsAdmin(ply) then return end
     local n = 0
     for _, e in ipairs(ents.GetAll()) do
         if e.DispatcherBroken then e.DispatcherBroken = nil; n = n + 1 end

@@ -217,7 +217,8 @@ concommand.Add("dispatcher_toggle", function(ply, _, args)
 end)
 
 -- Re-include every module without a map change (GMod's auto-refresh does not
--- always pick up changed included files). Timetables and markup are kept.
+-- always pick up changed included files: line.lua was left half-loaded).
+-- Timetables and markup are kept.
 concommand.Add("dispatcher_reload", function(ply)
     if IsValid(ply) and not (game.SinglePlayer() or ply:IsSuperAdmin()) then return end
     -- re-run this file itself: picks up new modules in the list without a map change

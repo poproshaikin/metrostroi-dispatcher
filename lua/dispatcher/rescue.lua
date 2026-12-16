@@ -24,7 +24,7 @@ Dispatcher.Rescue = RS
 local cvSpeed = CreateConVar("dispatcher_rescue_speed", "35", FCVAR_ARCHIVE, "Speed limit when towing / pushing a broken train, km/h")
 local cvWrong = CreateConVar("dispatcher_rescue_wrong_speed", "20", FCVAR_ARCHIVE, "Speed limit on the wrong track during a rescue, km/h")
 
-local U2M        = 0.01905
+local U2M = Dispatcher.Line.U2M
 local WRONG_W    = 6      -- a metre against the normal direction costs this many
 local REV_COST   = 400    -- changing cabs, in "metres"
 local CLEAR      = 15     -- m past a switch for the whole train before reversing over it
@@ -41,8 +41,7 @@ local function sgn(b) return b and 1 or -1 end
 --------------------------------------------------------------------------------
 -- Geometry helpers
 --------------------------------------------------------------------------------
-local function carLen(w) return (w:OBBMaxs().x - w:OBBMins().x) * U2M + 1 end
-local function lenOf(cars) local L = 0 for _, w in ipairs(cars) do if IsValid(w) then L = L + carLen(w) end end return L end
+local function lenOf(cars) return Dispatcher.Line.TrainLength(cars) end
 
 -- lo, hi (m) of the cars' ends on raw path `path`; missing = ends not on it
 local function spanOn(cars, path)
