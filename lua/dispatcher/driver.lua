@@ -974,7 +974,9 @@ local function run(bot, st, p)
         local under = v > PN_SPEED and d > 30 and v < vc * UNDER_CURVE
         local crawl = v <= PN_SPEED and d > lowStopDist(ms) + 10
         -- (the electric stage done before the handover point: coast up to it)
-        local done1 = d > HANDOVER + 10 and v <= PN_SPEED + 1
+        -- (a little under PN_SPEED: let go at 25.2 it ran on at 25-26 past the
+        -- handover point and the valve came in only 16 m before the mark)
+        local done1 = d > HANDOVER + 10 and v <= PN_SPEED - 2
         if under or crawl or done1 then
             DR.Log(bot, Format("brake released: %.1f km/h, %.0f m to go (curve %.0f)", v, d, vc))
             bot.braking, bot.elLevel = nil, nil
@@ -982,7 +984,7 @@ local function run(bot, st, p)
             areq = 0   -- (and no new braking this tick)
         end
     end
-    if d and (bot.braking or areq >= DECEL * 0.95 or (v <= PN_SPEED and d <= lowStopDist(v / 3.6))) then
+    if d and (bot.braking or areq >= DECEL * 0.95 or (v <= PN_SPEED + 3 and d <= lowStopDist(v / 3.6))) then
         local starting = not bot.braking
         bot.braking = true
         local ms = v / 3.6
@@ -992,7 +994,7 @@ local function run(bot, st, p)
         -- the handle in 0 it gave ОЧ at the platform) — and the driver's valve
         -- does the stopping, closed loop on the deceleration the train really
         -- has (the cylinders fill and empty with a lag: let go early).
-        if bot.lowStop or (v <= PN_SPEED and d <= lowStopDist(ms)) then
+        if bot.lowStop or (v <= PN_SPEED + 3 and d <= lowStopDist(ms)) then
             bot.lowStop = true
             -- (aimed 1.5 m past the mark: in the last metres T1 and the cylinders
             -- still hold, it kept stopping 2-4 m short)
