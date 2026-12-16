@@ -220,10 +220,12 @@ end)
 local cvBoard = CreateConVar("dispatcher_clock_countdown", "1", FCVAR_ARCHIVE,
     "Platform departure board (ПУИ) counts down to the timetable departure")
 
--- (every platform entity this train boards at: the one the dispatcher knows
--- the platform by is not always the one Metrostroi boards it at — at Заря the
--- board counted Metrostroi's own 20 s while the dispatcher's entity had no
--- timer at all)
+-- Every platform entity this train stands at gets the same timer. Maps put a
+-- platform in twice (Чапаевская: every one, both on one board): one of the two
+-- boards the train and runs a timer, the other has the train but no timer and
+-- switches the shared board off every frame — the board blinked. The timer is
+-- set once per departure (a second off at most): set again every half second
+-- from the dispatcher's clock, the board jumped back and forth.
 timer.Create("Dispatcher_ClockCountdown", 0.5, 0, function()
     if not cvBoard:GetBool() then return end
     local Track = Dispatcher.Track
@@ -234,12 +236,20 @@ timer.Create("Dispatcher_ClockCountdown", 0.5, 0, function()
         local c = Line.GetConsist(cid)
         local st = c and Line.GetState(c)
         if not (st and st.stopped and Line.PlatformUnder(st) == s.platform) then continue end
-        local mine = {}
+        local mine, ours, boarding = {}, {}, false
         for _, w in ipairs(c.wagons) do mine[w] = true end
         for _, pe in ipairs(Track.PlatformEnts()) do
-            -- boarding our train (its own timer runs): the departure from the timetable
-            if mine[Track.BoardingTrain(pe) or false] and Track.BoardTimer(pe) then
-                Track.SetBoardTimer(pe, CurTime() + (s.dep - Line.Now()))
+            if mine[Track.BoardingTrain(pe) or false] then
+                ours[#ours + 1] = pe
+                boarding = boarding or Track.BoardTimer(pe) ~= nil
+            end
+        end
+        -- once boarding has begun (doors open): the departure from the timetable
+        if boarding then
+            local want = CurTime() + (s.dep - Line.Now())
+            for _, pe in ipairs(ours) do
+                local t = Track.BoardTimer(pe)
+                if not t or math.abs(t - want) > 1 then Track.SetBoardTimer(pe, want) end
             end
         end
     end
