@@ -528,8 +528,11 @@ end
 -- Put into the dead end its trip starts in (spawned there): Line never sees
 -- it arrive, so `arrived` is not set (and no departure comes from Line either:
 -- the watch below records it)
+-- (whatever Line remembers as its last arrival: backed into the dead end from
+-- the platform before it, the train still "stands at" that platform for Line —
+-- at Заря т3 the exit route came at once after !рейс)
 local function inStartSiding(consist, cur, st, mem)
-    return cur.platform.siding and not cur.factDep and not mem.arrived and st and st.onTrack
+    return cur.platform.siding and not cur.factDep and mem.arrived ~= cur.platform and st and st.onTrack
         and Line.SidingUnder(st) == cur.platform or false
 end
 
@@ -704,7 +707,7 @@ timer.Create("Dispatcher_ScheduleWatch", 0.5, 0, function()
         if not cur.factDep and cur.platform.siding and cur.dep then
             if inStartSiding(c, cur, st, Line.GetMemory(c)) then
                 cur.startSeen = true
-            elseif cur.startSeen and not Line.GetMemory(c).arrived then
+            elseif cur.startSeen and Line.GetMemory(c).arrived ~= cur.platform then
                 cur.factDep = Line.Now()
                 hook.Run("Dispatcher_StopDepart", c.id, trip, cur, cur.factDep - cur.dep)
             end
