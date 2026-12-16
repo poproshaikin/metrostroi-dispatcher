@@ -66,6 +66,11 @@ function T.SignalOccupied(e)
 end
 
 -- Platform departure board (ПУИ): the platform entity's boarding timer
--- (CurTime() of the departure; nil while no train boards there)
+-- (CurTime() of the departure; nil while no train boards there), the wagon
+-- boarding there, its board. A station can have several platform entities on
+-- one track (and two of them can share one board).
+function T.PlatformEnts() return ents.FindByClass("gmod_track_platform") end
+function T.BoardingTrain(pe) return IsValid(pe.CurrentTrain) and pe.CurrentTrain or nil end
+function T.Board(pe) return IsValid(pe.PUI) and pe.PUI or nil end
 function T.BoardTimer(pe) return pe.Timer end
 function T.SetBoardTimer(pe, t) pe.Timer = t end

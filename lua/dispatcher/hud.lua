@@ -220,18 +220,26 @@ end)
 local cvBoard = CreateConVar("dispatcher_clock_countdown", "1", FCVAR_ARCHIVE,
     "Platform departure board (ПУИ) counts down to the timetable departure")
 
+-- (every platform entity this train boards at: the one the dispatcher knows
+-- the platform by is not always the one Metrostroi boards it at — at Заря the
+-- board counted Metrostroi's own 20 s while the dispatcher's entity had no
+-- timer at all)
 timer.Create("Dispatcher_ClockCountdown", 0.5, 0, function()
     if not cvBoard:GetBool() then return end
+    local Track = Dispatcher.Track
     for cid, a in pairs(S.Assignments) do
         local trip = a.trips[a.ti]
         local s = trip and not a.finished and trip.stops[trip.cur or 1]
-        local pe = s and s.platform.ent
-        -- the platform has its train boarding (its own timer runs), departure ahead
-        if IsValid(pe) and Dispatcher.Track.BoardTimer(pe) and s.dep and not s.factDep and not s.platform.siding then
-            local c = Line.GetConsist(cid)
-            local st = c and Line.GetState(c)
-            if st and st.stopped and Line.PlatformUnder(st) == s.platform then
-                Dispatcher.Track.SetBoardTimer(pe, CurTime() + (s.dep - Line.Now()))
+        if not (s and s.dep and not s.factDep and not s.platform.siding) then continue end
+        local c = Line.GetConsist(cid)
+        local st = c and Line.GetState(c)
+        if not (st and st.stopped and Line.PlatformUnder(st) == s.platform) then continue end
+        local mine = {}
+        for _, w in ipairs(c.wagons) do mine[w] = true end
+        for _, pe in ipairs(Track.PlatformEnts()) do
+            -- boarding our train (its own timer runs): the departure from the timetable
+            if mine[Track.BoardingTrain(pe) or false] and Track.BoardTimer(pe) then
+                Track.SetBoardTimer(pe, CurTime() + (s.dep - Line.Now()))
             end
         end
     end
@@ -248,11 +256,17 @@ concommand.Add("dispatcher_pui", function(ply)
     local pe = pl.ent
     say(Format("Платформа %s [%s]: сущность %s, ПУИ %s", pl.title, pl.key, IsValid(pe) and "есть" or "НЕТ",
         IsValid(pe) and IsValid(pe.PUI) and "есть" or "НЕТ"))
-    if IsValid(pe) then
-        say(Format("  таймер платформы: %s (через %s с), посадка идёт: %s, на ПУИ: %s, вкл: %s",
-            tostring(pe.Timer and math.Round(pe.Timer, 1)), pe.Timer and math.Round(pe.Timer - CurTime()) or "—",
-            tostring(IsValid(pe.CurrentTrain)), IsValid(pe.PUI) and tostring(pe.PUI.BoardTime and math.Round(pe.PUI.BoardTime)) or "—",
-            IsValid(pe.PUI) and tostring(pe.PUI.Work) or "—"))
+    -- every platform entity boarding this train (and the dispatcher's own)
+    local mine = {}
+    for _, w in ipairs(c.wagons) do mine[w] = true end
+    for _, e in ipairs(Dispatcher.Track.PlatformEnts()) do
+        if e == pe or mine[Dispatcher.Track.BoardingTrain(e) or false] then
+            say(Format("  сущность #%d%s: таймер %s (через %s с), посадка этого поезда: %s, ПУИ #%s: %s, вкл: %s",
+                e:EntIndex(), e == pe and " (диспетчера)" or "", tostring(e.Timer and math.Round(e.Timer, 1)),
+                e.Timer and math.Round(e.Timer - CurTime()) or "—", tostring(mine[Dispatcher.Track.BoardingTrain(e) or false] or false),
+                IsValid(e.PUI) and e.PUI:EntIndex() or "—", IsValid(e.PUI) and tostring(e.PUI.BoardTime and math.Round(e.PUI.BoardTime)) or "—",
+                IsValid(e.PUI) and tostring(e.PUI.Work) or "—"))
+        end
     end
     local a = S.GetAssignment(c)
     local trip = a and a.trips[a.ti]
