@@ -347,43 +347,33 @@ end
 -- { platform, stop = true|false, limit } for the run ahead, and for a train
 -- standing at a stop: { dwell = true, platform, dep (Line time) | nil = end of the trip }
 local function plan(bot, c, st)
-    local trip, a = S.CurrentTrip(c)
+    -- where the train is against its timetable: the schedule says (S.Position);
+    -- here only what the bot does about it
+    local pos = S.Position(c, st)
     local mem = Line.GetMemory(c)
     -- the shift is over: stand and hand over (in the Заря dead end it changed
     -- cabs as for a turnback and was getting ready to drive on without a
     -- timetable — with a player sitting in the cab it shut)
-    if a and a.finished and st.stopped then
+    if pos.state == "finished" and st.stopped then
         return { dwell = true, platform = mem.arrived or st.stop, shiftOver = true }
     end
-    if trip and not a.finished then
-        local cur = trip.stops[trip.cur or 1]
-        local nxt = trip.stops[(trip.cur or 1) + 1]
+    if pos.trip then
+        local trip, cur = pos.trip, pos.cur
         -- standing in a dead end the timetable does not list (the dispatcher
         -- sent it there to turn): change cabs, then out once the signal opens
-        if mem.arrived and mem.arrived.siding and not (cur and cur.platform == mem.arrived) then
+        if mem.arrived and mem.arrived.siding and cur.platform ~= mem.arrived then
             if bot.turnedAt ~= mem.arrived then return { dwell = true, platform = mem.arrived } end
             return { dwell = true, platform = mem.arrived, dep = Line.Now(), free = true }
         end
-        if cur and not cur.factDep and mem.arrived == cur.platform then
+        if pos.state == "atStop" then
             local nn = trip.stops[(trip.cur or 1) + 1]
-            return { dwell = true, platform = cur.platform, dep = cur.dep and (cur.dep + (cur.hold or 0)) or nil,
+            return { dwell = true, platform = cur.platform, dep = pos.dep,
                 turnAhead = nn and nn.platform and (nn.platform.siding or nn.platform.depot) and true or nil,
-                -- a dead end on the timetable: change cabs there, then leave at its departure
-                reverse = cur.platform.siding and bot.turnedAt ~= mem.arrived or nil }
+                -- a dead end on the timetable: change cabs there, then leave at its
+                -- departure (put there facing out: no cab change)
+                reverse = cur.platform.siding and not pos.inStart and bot.turnedAt ~= mem.arrived or nil }
         end
-        -- the trip begins in a dead end / depot track the train was put in (spawned
-        -- there): Line never saw it arrive, so no departure either. Once out of
-        -- it: on to the next stop (it ran for Заря т4 behind it and was about to
-        -- go through Заря)
-        -- (still in it: wait there for the departure time — it left at once, a
-        -- minute early, as soon as the exit signal was open)
-        if cur and not cur.factDep and cur.dep and cur.platform.siding and not mem.arrived
-            and Line.SidingUnder(st) == cur.platform then
-            return { dwell = true, platform = cur.platform, dep = cur.dep + (cur.hold or 0) }
-        end
-        local outOfStart = cur and not cur.factDep and (cur.platform.siding or cur.platform.depot)
-            and mem.arrived ~= cur.platform and st.stop ~= cur.platform
-        if cur and not cur.factDep and cur.dep and not outOfStart then
+        if pos.state == "toStop" and cur.dep then
             -- standing at the end of the last trip, the next one starts the other
             -- way (opposite platform, a dead end behind): that needs a cab change
             if mem.arrived and bot.turnedAt ~= mem.arrived and (cur.platform == Line.OppositePlatform(mem.arrived) or cur.reverse
@@ -393,32 +383,8 @@ local function plan(bot, c, st)
             -- not standing at it (yet): drive there first
             return { platform = cur.platform, stop = true }
         end
-        -- a stop the dispatcher has marked as passed, or one to run through: on
-        -- to the next real one (the plan pointed at a passed one for good and
-        -- the train ran through every station after it)
-        -- (and one the train is already well past: the dispatcher's watch did not
-        -- always mark it — the bot ran on for Ярославская 3 km behind it)
-        local function passed(s)
-            if not (cur and cur.factDep) or s.platform == st.stop then return false end
-            local pl = s.platform
-            if st.path == pl.path and pl.xEnd then return (st.x - pl.xEnd) * (pl.dir and 1 or -1) > Line.OVERRUN_BACK end
-            local d1 = st.stop and Line.Distance(cur.platform, st.stop)
-            local d2 = Line.Distance(cur.platform, pl)
-            return d1 ~= nil and d2 ~= nil and d1 > d2
-        end
-        local k = (trip.cur or 1) + 1
-        while trip.stops[k] and trip.stops[k + 1] do
-            local s = trip.stops[k]
-            if not (s.missed or s.skip) then
-                if not passed(s) then break end
-                s.missed = true
-                hook.Run("Dispatcher_StopMissed", c.id, trip, s)
-                DR.Log(bot, "passed " .. tostring(s.platform.title) .. " without stopping: missed")
-            end
-            k = k + 1
-        end
-        nxt = trip.stops[k]
-        if nxt then
+        local nxt = pos.next
+        if nxt and not pos.nextNewTrip then
             local p = { platform = nxt.platform, stop = not nxt.skip, limit = nxt.restricted }
             -- overran the mark: stop; standing beyond what counts as "at the
             -- platform" (the bot does not back up): a missed stop, drive on
@@ -444,11 +410,8 @@ local function plan(bot, c, st)
         -- left the last stop of this trip (out of a turnback dead end): stop at
         -- the next trip's first platform (otherwise the plan still points at the
         -- dead end behind and the train runs through it)
-        local nt = a.trips and a.trips[(a.ti or 1) + 1]
-        if cur and cur.factDep and nt and nt.stops[1] then
-            return { platform = nt.stops[1].platform, stop = true }
-        end
-        return { platform = cur and cur.platform, stop = true, last = true }
+        if nxt and pos.state == "running" then return { platform = nxt.platform, stop = true } end
+        return { platform = cur.platform, stop = true, last = true }
     end
     -- no timetable: every platform ahead; in a turnback dead end / the depot
     -- the run is over (it needs a cab change): hand over

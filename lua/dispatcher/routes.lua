@@ -339,21 +339,18 @@ function R.DepotExitSignal(consist)
 end
 
 -- Path the timetable wants next (nil if no timetable)
+-- (the schedule says which stop is next: S.Position — a stop already passed or
+-- missed is no goal any more)
 local function plannedPath(consist)
-    local S = Dispatcher.Schedule
-    local trip, a = S.CurrentTrip(consist)
-    if not trip or a.finished then return end
-    local nxt = trip.stops[(trip.cur or 1) + 1]
-    if not nxt then
-        local nt = a.trips[a.ti + 1]
-        nxt = nt and nt.stops[1]
-    end
+    local pos = Dispatcher.Schedule.Position(consist)
+    if not pos.trip then return end
+    local nxt = pos.next
     if not nxt then return end
     local pl = nxt.platform
     if pl.depot then return "depot", pl end
     -- out of a dead end left onto its platform from the far end: the train
     -- reaches that platform running against its direction (3rd value)
-    local cur = trip.stops[trip.cur or 1]
+    local cur = pos.cur
     local rev = cur and cur.platform.siding and (cur.outReversed or cur.platform.reverseOut) and pl == cur.platform.opposite or nil
     return pl.path and pl.path.id, pl, rev
 end
@@ -759,19 +756,12 @@ local cvLead = CreateConVar("dispatcher_route_lead", "15", FCVAR_ARCHIVE,
     "A train standing at a timetabled stop gets its route this many seconds before its departure, not at once")
 
 -- Seconds until a standing train's timetabled departure from where it stands
--- (nil: no timetable / not at its stop / no departure time)
+-- (nil: no timetable / not at its stop / no departure time) — the schedule
+-- knows where it stands (S.Position: also put straight into the dead end its
+-- trip starts in; the exit route was set at !рейс there)
 local function departureIn(c, st)
-    local Sch = Dispatcher.Schedule
-    local trip = Sch and Sch.CurrentTrip and Sch.CurrentTrip(c)
-    if not trip then return end
-    local cur = trip.stops[trip.cur or 1]
-    local mem = Line.GetMemory(c)
-    -- (or put straight into the dead end the trip starts in: Line never saw it
-    -- arrive there, and the exit route was set the moment !рейс was given)
-    local inStart = cur and cur.platform.siding and mem and not mem.arrived and Line.SidingUnder(st) == cur.platform
-    if cur and not cur.factDep and cur.dep and mem and (mem.arrived == cur.platform or inStart) then
-        return cur.dep + (cur.hold or 0) - Line.Now()
-    end
+    local pos = Dispatcher.Schedule.Position(c, st)
+    if pos.state == "atStop" and pos.dep then return pos.dep - Line.Now() end
 end
 hook.Add("Think", "Dispatcher_AutoRoutes", function()
     if CurTime() < nextTick then return end

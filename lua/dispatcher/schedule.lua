@@ -505,6 +505,83 @@ function S.CurrentTrip(consist)
     return a and a.trips[a.ti], a
 end
 
+--------------------------------------------------------------------------------
+-- Where a train is against its timetable: the one answer for everything that
+-- acts on it (the driver bot, the auto routes, the watch below). Each used to
+-- work it out on its own, and every odd case broke them one by one: a train
+-- put straight into the dead end its trip starts in (the bot left a minute
+-- early, the exit route was set at !рейс, the bot then aimed at the dead end
+-- behind it), a stop already passed (the bot ran through every later one).
+--------------------------------------------------------------------------------
+
+-- Has the train left stop `s` behind without stopping? (cur: the stop it last
+-- left; well past the mark on the same track, or the stop mark it is heading
+-- for lies farther from cur than s does)
+function S.Passed(cur, s, st)
+    if not st or not st.onTrack or not cur or s.platform == st.stop then return false end
+    local pl = s.platform
+    if st.path == pl.path and pl.xEnd then
+        return (st.x - pl.xEnd) * (pl.dir and 1 or -1) > Line.OVERRUN_BACK
+    end
+    local d1 = st.stop and Line.Distance(cur.platform, st.stop)
+    local d2 = Line.Distance(cur.platform, pl)
+    return d1 ~= nil and d2 ~= nil and d1 > d2
+end
+
+-- Put into the dead end its trip starts in (spawned there): Line never sees
+-- it arrive, so `arrived` is not set (and no departure comes from Line either:
+-- the watch below records it)
+local function inStartSiding(consist, cur, st, mem)
+    return cur.platform.siding and not cur.factDep and not mem.arrived and st and st.onTrack
+        and Line.SidingUnder(st) == cur.platform or false
+end
+
+-- pos = {
+--   state = "none" | "finished"
+--         | "atStop"  standing at its current stop, not left yet (pos.dep: when to leave)
+--         | "toStop"  its current stop not reached yet (a timetable given elsewhere)
+--         | "running" left its current stop, on to pos.next
+--   a, trip, cur (Stop),
+--   next: the first stop still to make after cur (missed, run-through and passed
+--         ones skipped; never past the trip's last stop), or the next trip's first
+--         stop when this trip has no more (pos.nextNewTrip)
+--   inStart: standing in the dead end the trip starts in, put there
+-- }
+function S.Position(consist, st)
+    local a = S.GetAssignment(consist)
+    if not a then return { state = "none" } end
+    if a.finished then return { state = "finished", a = a } end
+    st = st or Line.GetState(consist)
+    local trip = a.trips[a.ti]
+    local cur = trip.stops[trip.cur or 1]
+    local mem = Line.GetMemory(consist)
+    local pos = { a = a, trip = trip, cur = cur }
+    local running = cur.factDep ~= nil
+    if not running then
+        pos.inStart = inStartSiding(consist, cur, st, mem) or nil
+        if mem.arrived == cur.platform or pos.inStart then
+            pos.state = "atStop"
+            pos.dep = cur.dep and (cur.dep + (cur.hold or 0))
+        else
+            pos.state = "toStop"
+        end
+    else
+        pos.state = "running"
+    end
+    local k = (trip.cur or 1) + 1
+    while trip.stops[k] and trip.stops[k + 1] do
+        local s = trip.stops[k]
+        if not (s.missed or s.skip or (running and S.Passed(cur, s, st))) then break end
+        k = k + 1
+    end
+    pos.next = trip.stops[k]
+    if not pos.next then
+        local nt = a.trips[a.ti + 1]
+        pos.next, pos.nextNewTrip = nt and nt.stops[1], nt and true or nil
+    end
+    return pos
+end
+
 -- Live status for messages / HUD:
 -- { trip, stop = next Stop, plannedArr, eta, deviation }  deviation: + late, - early
 function S.GetStatus(consist)
@@ -616,44 +693,45 @@ hook.Add("Dispatcher_Depart", "Dispatcher_Schedule", function(consist, st, platf
     hook.Run("Dispatcher_StopDepart", consist.id, trip, s, now - s.dep)
 end)
 
--- Detect passing a planned stop without stopping, right when it happens:
--- the head left the platform's stop mark behind and the train never stopped.
+-- Watch, every 0.5 s: stops passed without stopping (marked missed right when
+-- it happens), an overrun the driver may still back up from, and the
+-- departure from a dead end the train was put into (Line reports none).
 timer.Create("Dispatcher_ScheduleWatch", 0.5, 0, function()
-    for cid, a in pairs(S.Assignments) do
-        if a.finished or S.IsPaused(a) then continue end
+    for _, c in ipairs(Line.GetConsists()) do
+        local a = S.Assignments[c.id]
+        if not a or a.finished or S.IsPaused(a) then continue end
+        local st = Line.GetState(c)
+        if not st or not st.onTrack then continue end
         local trip = a.trips[a.ti]
         local cur = trip.stops[trip.cur]
-        -- the first stop ahead still to make (one already missed or skipped must
-        -- not stop the watch: after one missed stop every later one went unseen)
-        local k = trip.cur + 1
-        while trip.stops[k] and (trip.stops[k].missed or trip.stops[k].skip) do k = k + 1 end
-        local nxt = trip.stops[k]
-        if not nxt or not cur.factDep then continue end
-        for _, c in ipairs(Line.GetConsists()) do
-            if c.id ~= cid then continue end
-            local st = Line.GetState(c)
-            local pl = nxt.platform
-            -- past the stop mark on its path: up to OVERRUN_BACK m the driver may
-            -- back up to it (say so once, when the train stands); beyond, missed
-            if st and st.onTrack and st.path == pl.path and pl.xEnd then
+        if not cur.factDep and cur.platform.siding and cur.dep then
+            if inStartSiding(c, cur, st, Line.GetMemory(c)) then
+                cur.startSeen = true
+            elseif cur.startSeen and not Line.GetMemory(c).arrived then
+                cur.factDep = Line.Now()
+                hook.Run("Dispatcher_StopDepart", c.id, trip, cur, cur.factDep - cur.dep)
+            end
+        end
+        if not cur.factDep then continue end
+        for k = trip.cur + 1, #trip.stops do
+            local s = trip.stops[k]
+            if s.missed or s.skip then continue end
+            if S.Passed(cur, s, st) then
+                s.missed = true
+                hook.Run("Dispatcher_StopMissed", c.id, trip, s)
+                continue
+            end
+            -- past the stop mark by up to OVERRUN_BACK m: the driver may back up
+            -- to it (say so once, when the train stands)
+            local pl = s.platform
+            if st.path == pl.path and pl.xEnd then
                 local past = (st.x - pl.xEnd) * (pl.dir and 1 or -1)
-                if past > Line.STOP_OVERRUN and past <= Line.OVERRUN_BACK then
-                    if st.stopped and not nxt.overrunTold then
-                        nxt.overrunTold = true
-                        Dispatcher.Comms.Say(cid, Format("%s: проезд знака остановки на %.0f м. Осадите поезд к знаку.", pl.title, past))
-                    end
-                    continue
+                if past > Line.STOP_OVERRUN and st.stopped and not s.overrunTold then
+                    s.overrunTold = true
+                    Dispatcher.Comms.Say(c.id, Format("%s: проезд знака остановки на %.0f м. Осадите поезд к знаку.", pl.title, past))
                 end
             end
-            -- the next stop mark ahead is already beyond nxt: nxt was passed
-            local dBeyond = st and st.stop and st.stop ~= nxt.platform and Line.Distance(cur.platform, st.stop)
-            local dNext = Line.Distance(cur.platform, nxt.platform)
-            local farPast = not (st and st.path == pl.path and pl.xEnd)
-                or (st.x - pl.xEnd) * (pl.dir and 1 or -1) > Line.OVERRUN_BACK
-            if dBeyond and dNext and dBeyond > dNext and farPast then
-                nxt.missed = true
-                hook.Run("Dispatcher_StopMissed", cid, trip, nxt)
-            end
+            break
         end
     end
 end)
