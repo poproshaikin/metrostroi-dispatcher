@@ -375,6 +375,12 @@ local function plan(bot, c, st)
         -- there): Line never saw it arrive, so no departure either. Once out of
         -- it: on to the next stop (it ran for Заря т4 behind it and was about to
         -- go through Заря)
+        -- (still in it: wait there for the departure time — it left at once, a
+        -- minute early, as soon as the exit signal was open)
+        if cur and not cur.factDep and cur.dep and cur.platform.siding and not mem.arrived
+            and Line.SidingUnder(st) == cur.platform then
+            return { dwell = true, platform = cur.platform, dep = cur.dep + (cur.hold or 0) }
+        end
         local outOfStart = cur and not cur.factDep and (cur.platform.siding or cur.platform.depot)
             and mem.arrived ~= cur.platform and st.stop ~= cur.platform
         if cur and not cur.factDep and cur.dep and not outOfStart then
