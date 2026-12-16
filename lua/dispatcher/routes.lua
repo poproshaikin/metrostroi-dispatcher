@@ -760,13 +760,16 @@ local cvLead = CreateConVar("dispatcher_route_lead", "15", FCVAR_ARCHIVE,
 
 -- Seconds until a standing train's timetabled departure from where it stands
 -- (nil: no timetable / not at its stop / no departure time)
-local function departureIn(c)
+local function departureIn(c, st)
     local Sch = Dispatcher.Schedule
     local trip = Sch and Sch.CurrentTrip and Sch.CurrentTrip(c)
     if not trip then return end
     local cur = trip.stops[trip.cur or 1]
     local mem = Line.GetMemory(c)
-    if cur and not cur.factDep and cur.dep and mem and mem.arrived == cur.platform then
+    -- (or put straight into the dead end the trip starts in: Line never saw it
+    -- arrive there, and the exit route was set the moment !рейс was given)
+    local inStart = cur and cur.platform.siding and mem and not mem.arrived and Line.SidingUnder(st) == cur.platform
+    if cur and not cur.factDep and cur.dep and mem and (mem.arrived == cur.platform or inStart) then
         return cur.dep + (cur.hold or 0) - Line.Now()
     end
 end
@@ -822,7 +825,7 @@ hook.Add("Think", "Dispatcher_AutoRoutes", function()
         -- standing at a timetabled stop with the departure still far off: the
         -- route comes dispatcher_route_lead s before it (as a dispatcher does;
         -- set at once it held the switches for minutes)
-        local dIn = (st.speed or 0) < 1 and departureIn(c)
+        local dIn = (st.speed or 0) < 1 and departureIn(c, st)
         if dIn and dIn > cvLead:GetFloat() then continue end
 
         for _, a in ipairs(ahead) do
