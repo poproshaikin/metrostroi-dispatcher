@@ -349,6 +349,12 @@ end
 local function plan(bot, c, st)
     local trip, a = S.CurrentTrip(c)
     local mem = Line.GetMemory(c)
+    -- the shift is over: stand and hand over (in the Заря dead end it changed
+    -- cabs as for a turnback and was getting ready to drive on without a
+    -- timetable — with a player sitting in the cab it shut)
+    if a and a.finished and st.stopped then
+        return { dwell = true, platform = mem.arrived or st.stop, shiftOver = true }
+    end
     if trip and not a.finished then
         local cur = trip.stops[trip.cur or 1]
         local nxt = trip.stops[(trip.cur or 1) + 1]
@@ -1147,6 +1153,17 @@ local function tick(bot)
             DR.Log(bot, "order acknowledged: " .. tostring(order.kind) .. " #" .. tostring(order.id))
         end
     end
+    -- a player sat down at the controls of the bot's cab (not the one who
+    -- started it and stayed there): the train is theirs
+    local seat = IsValid(head.DriverSeat) and head.DriverSeat:GetDriver()
+    seat = IsValid(seat) and seat:IsPlayer() and seat or false
+    if bot.seatWas ~= nil and seat and seat ~= bot.seatWas and not bot.turn then
+        say(c.id, "Машинист: в кабину сел машинист — передаю управление.")
+        DR.Log(bot, "a player took the cab: handed over")
+        DR.Stop(head, true)
+        return
+    end
+    bot.seatWas = seat
     local st = Line.GetState(c)
     if CurTime() < (bot.startAt or 0) then return end   -- the cab is being prepared
     if not st or not st.onTrack then hold(bot) return end
@@ -1198,6 +1215,12 @@ local function tick(bot)
     end
     if p.dwell then
         bot.braking, bot.lowStop, bot.elLevel = nil, nil, nil
+        if p.shiftOver and not bot.turn then
+            say(bot.cid, "Машинист: смена окончена, поезд заторможен. Передаю управление (!бот, чтобы вести дальше).")
+            DR.Log(bot, "shift over: handed over")
+            DR.Stop(head, true)
+            return
+        end
         if (not p.dep or p.reverse) and DR.TurnBack(bot, c, st, p) then return end
         if not bot.leaving then hold(bot) end
         if not p.dep then
@@ -1293,6 +1316,15 @@ function DR.TurnBack(bot, c, st, p)
     local other = otherCab(c, head)
     if not other then return false end
     local t = bot.turn
+    -- a player at the controls of the other cab: the train is theirs (do not
+    -- walk in on them)
+    local od = IsValid(other.DriverSeat) and other.DriverSeat:GetDriver()
+    if IsValid(od) and od:IsPlayer() then
+        say(bot.cid, "Машинист: во второй кабине машинист — передаю управление.")
+        DR.Log(bot, "turnback: a player in the other cab, handed over")
+        DR.Stop(head, true)
+        return true
+    end
     if not t then
         if not st.stopped or st.doors.left or st.doors.right then return true end
         bot.turn = { step = "brake", t = CurTime(), at = Line.GetMemory(c).arrived }
@@ -1331,7 +1363,7 @@ function DR.TurnBack(bot, c, st, p)
         bot.braking, bot.leaving, bot.doorsFor, bot.doorsState = nil, nil, nil, nil
         -- the line was lapped on purpose (train braked): counts as charged
         bot.tmCharged, bot.lkvd, bot.kvtOn, bot.vbdTried, bot.emerg = true, false, false, nil, nil
-        bot.turnedAt, bot.turn = t.at, nil
+        bot.turnedAt, bot.turn, bot.seatWas = t.at, nil, nil
         timer.Simple(0.6, function() if IsValid(other) then inp(other, "L_1", "Set", 0) end end)   -- dark until it leaves
         bot.startAt = CurTime() + prepare(other) + rnd(0.5, 1.2)
         bot.pbUntil = bot.startAt + 3   -- prepare() pressed the pedal with ARS on: keep it
@@ -1351,6 +1383,7 @@ function DR.Start(head)
     bot.head, bot.kv, bot.kvT, bot.kvSent = head, nil, 0, 0
     bot.braking, bot.leaving, bot.doorsFor, bot.doorsState = nil, nil, nil, nil
     bot.emerg, bot.kvtOn, bot.lkvd = nil, false, false
+    bot.seatWas = nil
     bot.startedAt, bot.startArrived = nil, nil
     bot.tmCharged, bot.chargeSaid, bot.vbdTried = nil, nil, nil
     bot.turn, bot.turnedAt = nil, nil
