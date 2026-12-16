@@ -127,6 +127,15 @@ function Line.TrackPoint(path, x) return Metrostroi.GetTrackPosition(path, x) en
 -- Track positions under a wagon's end (ex: its local X)
 function Line.WagonEndOnTrack(w, ex) return Line.TrackPositions(w:LocalToWorld(Vector(ex, 0, 0)), w:GetAngles()) end
 
+-- What a cab's ARS receives from the rails: "0", "ОЧ" or nil (a code that
+-- allows running, or no ARS on this series / switched off)
+function Line.ArsStop(head)
+    local coil = IsValid(head) and head.ALSCoil
+    if not coil or (coil.Enabled or 0) <= 0 then return end   -- 1 or 2 when on (2 on the 717)
+    if coil.NoFreq == 1 then return "ОЧ" end
+    if coil.F5 == 1 and (coil.F1 or 0) + (coil.F2 or 0) + (coil.F3 or 0) + (coil.F4 or 0) == 0 then return "0" end
+end
+
 -- May this player run the dispatcher's admin commands? (the server console too)
 function Line.IsAdmin(ply)
     return not IsValid(ply) or game.SinglePlayer() or ply:IsSuperAdmin()
