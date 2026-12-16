@@ -56,7 +56,7 @@ local EL_EASE_WAIT = 0.6   -- s before a lighter position when it brakes too har
 local UNDER_CURVE  = 0.7
 -- stopping on the driver's valve (T1 + the valve) only from this close: the
 -- distance it needs at ~0.3 m/s² plus a margin (from 15 km/h: 37 m)
-local function lowStopDist(ms) return ms * ms / (2 * 0.3) + 8 end
+local function lowStopDist(ms) return ms * ms / (2 * 0.4) + 8 end
 
 local function say(cid, text) Dispatcher.Comms.Say(cid, text) end
 
@@ -214,8 +214,9 @@ end
 -- 334 (Crane 1): 4 vents continuously, 3 laps — so it goes 4 until the line is
 -- down to the target, then 3 (in the first version 4 was left on: line to 1.8).
 -- below this the electric brake hardly acts (in game: 13 -> 10.6 km/h over
--- 45 m on T1–T3, 4 m past the mark): the pneumatic brake takes over
-local PN_SPEED = 15
+-- 45 m on T1–T3, 4 m past the mark; T1 0.05 m/s² at 17-18 km/h for 20 m at
+-- Куликовская and Токоями): the pneumatic brake takes over
+local PN_SPEED = 25
 local PN_TARGET = { 4.5, 4.1, 3.7 }
 function pneu(bot, level)
     local head, pn = bot.head, bot.head.Pneumatic
