@@ -32,6 +32,7 @@ local TICK        = 0.2
 local DECEL       = 0.55   -- m/s², the braking curve planned to the stop mark
 local ARS_MARGIN  = 4      -- km/h under the ARS code
 local NO_ARS_CAP  = 40     -- km/h when the cab receives no ARS at all
+local OCH_SPEED   = 18     -- km/h under ОЧ after the stand ARS wants (it allows 20 with the pedal)
 local STOP_OK     = 2.5    -- m: close enough to the mark to open the doors
 local DWELL       = 25     -- s at a platform without a timetable
 local DWELL_TURN  = 50     -- s at the last platform before a turnback dead end
@@ -87,12 +88,15 @@ local function stateLine(bot)
     end
     codes[#codes + 1] = "|" .. table.concat(rel, ",")
     local lim = DR.ArsLimit(h)
-    return Format("v=%.1f lim=%s codes=%s kv=%s(real %s) rev=%s LKVD=%d KT=%d KVT=%s EPK=%s TM=%.1f TC=%.1f vp=%s doors=%s%s %s stop=%s d=%s brk=%s dep=%s doorsSt=%s leaving=%s emerg=%s sig=%s",
+    return Format("v=%.1f lim=%s codes=%s kv=%s(real %s) rev=%s LKVD=%d KT=%d KVT=%s EPK=%s TM=%.1f TC=%.1f vp=%s doors=%s%s %s plan=%s stop=%s d=%s brk=%s dep=%s doorsSt=%s leaving=%s emerg=%s sig=%s",
         st.speed, tostring(lim), table.concat(codes, ","), tostring(bot.kv), tostring(kv.ControllerPosition), tostring(kv.ReverserPosition),
         panel.LKVD or -1, panel.KT or -1, tostring(bot.kvtOn), tostring(h.ALS_ARS and h.ALS_ARS.EPK),
         pn.BrakeLinePressure or -1, pn.BrakeCylinderPressure or -1, tostring(pn.DriverValvePosition),
         st.doors.left and "L" or "-", st.doors.right and "R" or "-",
-        p and (p.dwell and "DWELL" or "RUN") or "?", st.stop and st.stop.title or "-",
+        p and (p.dwell and "DWELL" or "RUN") or "?",
+        p and p.platform and ((p.platform.title or "?") .. "#" .. tostring(p.platform.index) .. (p.platform == st.stop and "" or "(other)")
+            .. (p.stop and "" or "(pass)") .. (p.overrun and "(overrun)" or "")) or "-",
+        st.stop and st.stop.title or "-",
         st.distToStop and Format("%.1f", st.distToStop) or "-", tostring(bot.braking),
         p and p.dep and Format("%+.0fs", p.dep - Line.Now()) or "-", tostring(bot.doorsState), tostring(bot.leaving ~= nil),
         bot.emerg and tostring(bot.emerg.step) or "-",
@@ -179,7 +183,9 @@ local function setKV(bot, pos, urgent)
     -- ЛКВД lit: ARS has cut the traction; it comes back only after the controller
     -- has been in 0 (relay КРО) with the speed under the code. No traction till then.
     if pos > 0 and bot.lkvd then pos = 0; urgent = true; bot.wantTraction = now end
-    if pos ~= 0 and bot.pneuOn then pneu(bot, 0) end   -- electric brake / traction: valve to the running position
+    -- electric brake / traction: valve to the running position (unless the
+    -- valve backs up an electric brake that does not come in, see run)
+    if pos ~= 0 and bot.pneuOn and not (bot.pnBackup and bot.braking and pos < 0) then pneu(bot, 0) end
     if bot.kv == pos then
         bot.kvMoving = nil
         if now - (bot.kvSent or 0) > 2 then inp(bot.head, "KV", "ControllerSet", pos); bot.kvSent = now end
@@ -356,7 +362,54 @@ local function plan(bot, c, st)
             -- not standing at it (yet): drive there first
             return { platform = cur.platform, stop = true }
         end
-        if nxt then return { platform = nxt.platform, stop = not nxt.skip, limit = nxt.restricted } end
+        -- a stop the dispatcher has marked as passed, or one to run through: on
+        -- to the next real one (the plan pointed at a passed one for good and
+        -- the train ran through every station after it)
+        -- (and one the train is already well past: the dispatcher's watch did not
+        -- always mark it — the bot ran on for Ярославская 3 km behind it)
+        local function passed(s)
+            if not (cur and cur.factDep) or s.platform == st.stop then return false end
+            local pl = s.platform
+            if st.path == pl.path and pl.xEnd then return (st.x - pl.xEnd) * (pl.dir and 1 or -1) > Line.OVERRUN_BACK end
+            local d1 = st.stop and Line.Distance(cur.platform, st.stop)
+            local d2 = Line.Distance(cur.platform, pl)
+            return d1 ~= nil and d2 ~= nil and d1 > d2
+        end
+        local k = (trip.cur or 1) + 1
+        while trip.stops[k] and trip.stops[k + 1] do
+            local s = trip.stops[k]
+            if not (s.missed or s.skip) then
+                if not passed(s) then break end
+                s.missed = true
+                hook.Run("Dispatcher_StopMissed", c.id, trip, s)
+                DR.Log(bot, "passed " .. tostring(s.platform.title) .. " without stopping: missed")
+            end
+            k = k + 1
+        end
+        nxt = trip.stops[k]
+        if nxt then
+            local p = { platform = nxt.platform, stop = not nxt.skip, limit = nxt.restricted }
+            -- overran the mark: stop; standing beyond what counts as "at the
+            -- platform" (the bot does not back up): a missed stop, drive on
+            local pl = nxt.platform
+            local past = p.stop and st.path == pl.path and pl.xEnd and (st.x - pl.xEnd) * (pl.dir and 1 or -1)
+            if past and past > 0 and past <= Line.OVERRUN_BACK then
+                p.overrun = past
+                if st.stopped and past > Line.STOP_OVERRUN then
+                    bot.overrunT = bot.overrunT or CurTime()
+                    if CurTime() - bot.overrunT > 4 then
+                        bot.overrunT = nil
+                        nxt.missed = true
+                        hook.Run("Dispatcher_StopMissed", c.id, trip, nxt)
+                        DR.Log(bot, Format("overran %s by %.0f m: missed, driving on", pl.title or "?", past))
+                        say(c.id, Format("Машинист: проехал знак остановки %s на %.0f м, следую дальше.", pl.title or "", past))
+                    end
+                else
+                    bot.overrunT = nil
+                end
+            end
+            return p
+        end
         -- left the last stop of this trip (out of a turnback dead end): stop at
         -- the next trip's first platform (otherwise the plan still points at the
         -- dead end behind and the train runs through it)
@@ -769,7 +822,27 @@ local function run(bot, st, p)
         return
     end
     bot.waitSaid = nil
-    local vmax = (lim or NO_ARS_CAP) - ARS_MARGIN
+    -- ОЧ (no code at all) on the move for more than a moment, not at a platform
+    -- or in a dead end: УППС after an overrun or a dead track circuit — ARS
+    -- wants a stand first, then lets the train on under the pedal at 20. It
+    -- crept on at 20 instead, ARS braking it again and again (and an РП trip).
+    local ochFree = st.at or (p.platform and (p.platform.siding or p.platform.depot)) or bot.exitRun
+    if lim == nil and not ochFree then
+        bot.ochT = bot.ochT or CurTime()
+        if not bot.ochStood and CurTime() - bot.ochT > 2 then
+            if st.stopped then
+                bot.ochStood = true
+                DR.Log(bot, "ОЧ: stood, on under the pedal at most " .. OCH_SPEED)
+            else
+                if not bot.ochSaid then bot.ochSaid = true; DR.Log(bot, Format("ОЧ at %.0f km/h: stopping first", v)) end
+                setKV(bot, v > 20 and -3 or -2, true)
+                return
+            end
+        end
+    elseif lim ~= nil then
+        bot.ochT, bot.ochStood, bot.ochSaid = nil, nil, nil
+    end
+    local vmax = (lim or (bot.ochStood and OCH_SPEED + ARS_MARGIN or NO_ARS_CAP)) - ARS_MARGIN
     if p.limit then vmax = math.min(vmax, p.limit - 3) end
     -- over a turnout set to the diverging track: slowly, from 60 m before it
     -- until the whole train is over (train length + a margin)
@@ -795,6 +868,7 @@ local function run(bot, st, p)
 
     -- braking curve to the stop mark (only when the mark is on this track path)
     local d = p.stop and p.platform and st.stop == p.platform and st.distToStop or nil
+    if not d and p.overrun then d = -p.overrun end   -- past the mark (Line moved on to the next): stop
     -- or to a closed signal, whichever comes first: ARS gives 40–60 right before
     -- a red behind a curve on some maps, too late to stop on the code alone
     local sd, sname = redSignalAhead(st, 700)
@@ -820,8 +894,16 @@ local function run(bot, st, p)
     end
 
     if d and d < 0.4 then
-        if v <= PN_SPEED then setKV(bot, 0, true); pneu(bot, 3) else setKV(bot, -3, true) end   -- at the mark (or past it): stop here
-        bot.braking, bot.lowStop, bot.elLevel = nil, nil, nil
+        -- at the mark (or past it): stop here. Fast past it: T2 alone may not
+        -- come in at ~30 km/h, the valve as well
+        if v <= PN_SPEED then
+            setKV(bot, 0, true); pneu(bot, 3)
+            bot.braking, bot.pnBackup = nil, nil
+        else
+            bot.braking, bot.pnBackup = true, true
+            setKV(bot, -3, true); pneu(bot, 3)
+        end
+        bot.lowStop, bot.elLevel = nil, nil
         return
     end
     -- Drawing up to the mark from a stand. ARS (БСМ/БИС of the 81-717) has a
@@ -910,18 +992,28 @@ local function run(bot, st, p)
         if starting then lvl = first; bot.elT = CurTime() end
         local since = CurTime() - (bot.elT or 0)
         local ktLit = bot.head.Panel and (bot.head.Panel.KT or 0) > 0.5
-        if dec < need * 0.85 and lvl > -3 and since > (ktLit and EL_STEP_KT or EL_STEP_WAIT) then
+        -- (much needed: the mark is close for this speed — step up faster)
+        local urgent = need > DECEL * 1.4
+        if dec < need * 0.85 and lvl > -3 and since > ((ktLit or urgent) and EL_STEP_KT or EL_STEP_WAIT) then
             lvl = lvl - 1; bot.elT = CurTime()
         elseif dec > need * 1.25 and lvl < -1 and since > EL_EASE_WAIT then
             lvl = lvl + 1; bot.elT = CurTime()
-        elseif dec > need * 1.25 and since > EL_EASE_WAIT and (need < 0.08 or (dec > need * 1.6 and v > PN_SPEED + 3)) then
-            lvl = 0; bot.elT = CurTime()
-        elseif lvl == 0 and dec < need * 0.85 and since > EL_STEP_KT then
-            lvl = -1; bot.elT = CurTime()
         end
+        -- Never back to 0 while braking: the circuit falls apart and at ~30 km/h
+        -- it did not assemble again (T1-T2 for 60 m, КТ never lit: it ran
+        -- through Чапаевский парк at 30). T1 holds it; too much on T1 is the
+        -- "under the curve" release above.
+        if lvl > -1 then lvl = -1 end
         bot.elLevel = lvl
-        if bot.pneuOn then pneu(bot, 0) end
+        -- The electric brake not coming in with the mark close: the driver's
+        -- valve as well (and let it go again once the deceleration is there)
+        local backup = need > 0.9 or (lvl == -3 and since > 2 and dec < need * 0.7)
+        if backup ~= (bot.pnBackup or false) then
+            DR.Log(bot, Format("valve backup %s: need %.2f, dec %.2f, %.1f km/h, %.0f m", backup and "on" or "off", need, dec, v, d))
+        end
+        bot.pnBackup = backup or nil
         setKV(bot, lvl, lvl <= -2)
+        if backup then pneu(bot, need > 1.2 and 3 or 2) elseif bot.pneuOn then pneu(bot, 0) end
         return
     end
     bot.braking, bot.lowStop, bot.elLevel = nil, nil, nil

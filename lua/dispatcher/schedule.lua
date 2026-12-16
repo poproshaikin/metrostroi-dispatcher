@@ -623,8 +623,12 @@ timer.Create("Dispatcher_ScheduleWatch", 0.5, 0, function()
         if a.finished or S.IsPaused(a) then continue end
         local trip = a.trips[a.ti]
         local cur = trip.stops[trip.cur]
-        local nxt = trip.stops[trip.cur + 1]
-        if not nxt or nxt.missed or nxt.skip or not cur.factDep then continue end
+        -- the first stop ahead still to make (one already missed or skipped must
+        -- not stop the watch: after one missed stop every later one went unseen)
+        local k = trip.cur + 1
+        while trip.stops[k] and (trip.stops[k].missed or trip.stops[k].skip) do k = k + 1 end
+        local nxt = trip.stops[k]
+        if not nxt or not cur.factDep then continue end
         for _, c in ipairs(Line.GetConsists()) do
             if c.id ~= cid then continue end
             local st = Line.GetState(c)
