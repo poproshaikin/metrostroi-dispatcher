@@ -88,7 +88,7 @@ local function trainAhead(c, st)
         for _, w in ipairs(c2.wagons) do
             for _, ex in ipairs({ w:OBBMins().x, w:OBBMaxs().x }) do
                 local p = w:LocalToWorld(Vector(ex, 0, 0))
-                for _, cand in ipairs(Metrostroi.GetPositionOnTrack(p, w:GetAngles()) or {}) do
+                for _, cand in ipairs(Line.TrackPositions(p, w:GetAngles())) do
                     if cand.path == st.path then
                         local d = (cand.x - st.x) * s
                         if d > 0 and d < LOOK and (not bestD or d < bestD) then best, bestD, bestX = c2, d, cand.x end
@@ -129,9 +129,8 @@ function I.JudgeSignal(S, consist)
         for _, r in ipairs(S.routes) do if R.IsSet(S, r) then anySet = true break end end
         if not anySet then return false, "маршрут не приготовлен — !маршрут" end
     end
-    local tp = e.TrackPosition
-    if not (e.Node and tp) then return false, "светофор вне схемы путей" end
-    local occ, _, first = Metrostroi.IsTrackOccupied(e.Node, tp.x, tp.forward, e.ARSOnly and "ars" or "light")
+    if not (e.Node and e.TrackPosition) then return false, "светофор вне схемы путей" end
+    local occ, _, first = Dispatcher.Track.SignalOccupied(e)
     if not occ then
         if e.Occupied then return true, "ложная занятость (неисправность рельсовой цепи)" end
         -- out of a turnover dead end: maps often give no code there (Перловская
@@ -185,13 +184,13 @@ concommand.Add("dispatcher_invite", function(ply)
 
     -- 1) a light signal with an invitation lens right ahead
     local a = R.SignalsAhead(st, NEAR, true)[1]
-    if a and (a.S.ent.GoodInvationSignal or 0) ~= 0 then
+    if a and Dispatcher.Track.HasInvitation(a.S.ent) then
         local S = a.S
         local name = S.name or "?"
-        if S.ent.InvationSignal then say(c.id, Format("Пригласительный на %s уже открыт.", name)) return end
+        if Dispatcher.Track.InvitationOn(S.ent) then say(c.id, Format("Пригласительный на %s уже открыт.", name)) return end
         local ok, why, target = I.JudgeSignal(S, c)
         if not ok then say(c.id, Format("Пригласительный на %s не открываю: %s.", name, why)) return end
-        S.ent.InvationSignal = true
+        Dispatcher.Track.SetInvitation(S.ent, true)
         local endX = nextSignalX(S.path, S.x, S.dir) or (S.x + ZONE_MAX * S.dir)
         grant(c, st, { path = S.path.raw, dir = S.dir, startX = S.x, endX = endX, reason = why, target = target })
         say(c.id, Format("Открываю пригласительный на светофоре %s (%s). Следуйте со скоростью не более %d км/ч, с готовностью остановиться.",

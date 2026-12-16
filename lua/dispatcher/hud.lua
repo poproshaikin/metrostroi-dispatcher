@@ -227,11 +227,11 @@ timer.Create("Dispatcher_ClockCountdown", 0.5, 0, function()
         local s = trip and not a.finished and trip.stops[trip.cur or 1]
         local pe = s and s.platform.ent
         -- the platform has its train boarding (its own timer runs), departure ahead
-        if IsValid(pe) and pe.Timer and s.dep and not s.factDep and not s.platform.siding then
+        if IsValid(pe) and Dispatcher.Track.BoardTimer(pe) and s.dep and not s.factDep and not s.platform.siding then
             local c = Line.GetConsist(cid)
             local st = c and Line.GetState(c)
             if st and st.stopped and Line.PlatformUnder(st) == s.platform then
-                pe.Timer = CurTime() + (s.dep - Line.Now())
+                Dispatcher.Track.SetBoardTimer(pe, CurTime() + (s.dep - Line.Now()))
             end
         end
     end

@@ -58,8 +58,8 @@ local function redSignalAhead(st, maxDist)
     if not (R and R.SignalsAhead) then return nil end
     for _, it in ipairs(R.SignalsAhead(st, maxDist, true)) do
         local e = it.S.ent
-        if it.dist > 3 and IsValid(e) and not e.ARSOnly then
-            if e.Red and not e.InvationSignal then return it.dist, it.S.name end
+        if it.dist > 3 and IsValid(e) and Dispatcher.Track.IsLight(e) then
+            if Dispatcher.Track.ShowsRed(e) and not Dispatcher.Track.InvitationOn(e) then return it.dist, it.S.name end
             return nil
         end
     end
@@ -76,7 +76,7 @@ local function turnoutNear(st, ahead, behind)
     local G = Dispatcher.Graph
     if not (G and G.SwitchPoints) or not st.onTrack then return end
     local s = st.dirPlus and 1 or -1
-    for _, sw in ipairs(ents.FindByClass("gmod_track_switch")) do
+    for _, sw in ipairs(Dispatcher.Track.Switches()) do
         if sw.AlternateTrack then
             for _, pt in ipairs(G.SwitchPoints(sw)) do
                 if pt.path == st.path then
@@ -94,8 +94,8 @@ local function inviteAhead(st, maxDist)
     if not (R and R.SignalsAhead) then return nil end
     for _, it in ipairs(R.SignalsAhead(st, maxDist, true)) do
         local e = it.S.ent
-        if it.dist > -2 and IsValid(e) and not e.ARSOnly then
-            if e.InvationSignal then return it.dist end
+        if it.dist > -2 and IsValid(e) and Dispatcher.Track.IsLight(e) then
+            if Dispatcher.Track.InvitationOn(e) then return it.dist end
             return nil
         end
     end

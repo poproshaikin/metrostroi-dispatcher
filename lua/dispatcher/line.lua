@@ -115,6 +115,18 @@ function Line.PathName(pathId)
     return "путь #" .. pathId
 end
 
+--------------------------------------------------------------------------------
+-- Metrostroi's track data: the modules reach it only through these
+--------------------------------------------------------------------------------
+-- Track paths, [id] = path (nil before Metrostroi has loaded them)
+function Line.Paths() return Metrostroi.Paths end
+-- Track positions under a world point: { {path, x, forward, distance, ...}, ... }, nearest first
+function Line.TrackPositions(pos, ang) return Metrostroi.GetPositionOnTrack(pos, ang) or {} end
+-- World point x metres along a track path (path or its id)
+function Line.TrackPoint(path, x) return Metrostroi.GetTrackPosition(path, x) end
+-- Track positions under a wagon's end (ex: its local X)
+function Line.WagonEndOnTrack(w, ex) return Line.TrackPositions(w:LocalToWorld(Vector(ex, 0, 0)), w:GetAngles()) end
+
 -- May this player run the dispatcher's admin commands? (the server console too)
 function Line.IsAdmin(ply)
     return not IsValid(ply) or game.SinglePlayer() or ply:IsSuperAdmin()
@@ -863,7 +875,7 @@ function Line.CarSpans()
         for _, w in ipairs(c.wagons) do
             local ends = {}   -- [path] = { x... }
             for _, ex in ipairs({ w:OBBMins().x, w:OBBMaxs().x }) do
-                local cands = Metrostroi.GetPositionOnTrack(w:LocalToWorld(Vector(ex, 0, 0)), w:GetAngles()) or {}
+                local cands = Line.WagonEndOnTrack(w, ex)
                 for _, p in ipairs(cands) do
                     -- same rule as GetState: a parallel track is ~200 units further away
                     if p.distance > cands[1].distance + 100 then break end

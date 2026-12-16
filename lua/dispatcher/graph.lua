@@ -69,7 +69,7 @@ end
 local function switchTrackPos(sw)
     local tp = sw.TrackPosition
     if tp and tp.path then return tp end
-    local cands = Metrostroi.GetPositionOnTrack(sw:GetPos(), sw:GetAngles()) or {}
+    local cands = Line.TrackPositions(sw:GetPos(), sw:GetAngles())
     return cands[1]
 end
 G.SwitchTrackPos = switchTrackPos
@@ -78,7 +78,7 @@ G.SwitchTrackPos = switchTrackPos
 -- the one standing on either of the two paths, nearest along it
 local function findSwitch(host, hostX, branch, branchX)
     local best, bestD
-    for _, sw in ipairs(ents.FindByClass("gmod_track_switch")) do
+    for _, sw in ipairs(Dispatcher.Track.Switches()) do
         local tp = switchTrackPos(sw)
         local d = tp and ((tp.path == host and math.abs(tp.x - hostX))
                        or (tp.path == branch and math.abs(tp.x - branchX)))
@@ -88,7 +88,7 @@ local function findSwitch(host, hostX, branch, branchX)
 end
 
 function G.Build()
-    local paths = Metrostroi.Paths
+    local paths = Line.Paths()
     if not paths then return false end
     local g = { paths = {}, junctions = {}, signals = {}, src = paths, version = G.VERSION }
 
@@ -136,7 +136,7 @@ function G.Build()
     -- Where each switch is on the track: its own position, and both sides of
     -- every join it serves (host at hostX, branch at its end)
     g.switchPoints = {}
-    for _, sw in ipairs(ents.FindByClass("gmod_track_switch")) do
+    for _, sw in ipairs(Dispatcher.Track.Switches()) do
         local pts = {}
         local tp = switchTrackPos(sw)
         if tp then pts[1] = { path = tp.path, x = tp.x } end
@@ -159,7 +159,7 @@ function G.Build()
     end
 
     -- Signals with their routes
-    for _, sig in ipairs(ents.FindByClass("gmod_track_signal")) do
+    for _, sig in ipairs(Dispatcher.Track.Signals()) do
         local tp = sig.TrackPosition
         local P = tp and tp.path and g.paths[tp.path.id]
         if not P then continue end
@@ -210,7 +210,7 @@ function G.Build()
             elseif r.next == "X" and #r.order > 0 then
                 -- a route with no signal after it: where it leads is unknown (the
                 -- ladders are not in the track data). Only a hint: its last switch's path.
-                local sw = Metrostroi.GetSwitchByName(r.order[#r.order])
+                local sw = Dispatcher.Track.SwitchByName(r.order[#r.order])
                 local tp = IsValid(sw) and sw.TrackPosition
                 local V = tp and tp.path and g.paths[tp.path.id]
                 if V and V ~= S.path then r.via = V end
@@ -277,7 +277,7 @@ end
 -- built then has no signals: rebuild when this number changes.
 local function placedSignals()
     local n = 0
-    for _, sig in ipairs(ents.FindByClass("gmod_track_signal")) do
+    for _, sig in ipairs(Dispatcher.Track.Signals()) do
         if sig.TrackPosition then n = n + 1 end
     end
     return n
@@ -285,7 +285,7 @@ end
 
 local nextCheck = 0
 function G.Get()
-    local stale = not G.g or G.g.src ~= Metrostroi.Paths or G.g.version ~= G.VERSION
+    local stale = not G.g or G.g.src ~= Line.Paths() or G.g.version ~= G.VERSION
     if not stale and CurTime() >= nextCheck then
         nextCheck = CurTime() + 5
         local first = G.g.signals[1]
@@ -409,7 +409,7 @@ function G.Marks()
     local marks = {}
     if not g then return marks end
     local covered = {}
-    for _, sw in ipairs(ents.FindByClass("gmod_track_switch")) do
+    for _, sw in ipairs(Dispatcher.Track.Switches()) do
         local name = sw.Name
         if not name or name == "" then continue end
         local o = G.SwitchOptions(name)
@@ -428,7 +428,7 @@ function G.Marks()
     end
     for _, J in ipairs(g.junctions) do
         if not (IsValid(J.switch) and covered[J.switch]) then
-            local pos = Metrostroi.GetTrackPosition(J.host.raw, J.hostX) or J.pos
+            local pos = Line.TrackPoint(J.host.raw, J.hostX) or J.pos
             marks[#marks + 1] = { pos, Format("Соединение путей #%d → #%d (стрелка не найдена)", J.host.id, J.branch.id), 5 }
         end
     end

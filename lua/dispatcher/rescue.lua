@@ -50,7 +50,7 @@ local function spanOn(cars, path)
         if not IsValid(w) then continue end
         for _, ex in ipairs({ w:OBBMins().x, w:OBBMaxs().x }) do
             local found
-            for _, c in ipairs(Metrostroi.GetPositionOnTrack(w:LocalToWorld(Vector(ex, 0, 0)), w:GetAngles()) or {}) do
+            for _, c in ipairs(Line.WagonEndOnTrack(w, ex)) do
                 if c.path == path then found = c.x break end
             end
             if found then
@@ -308,8 +308,7 @@ end
 
 local function throwSwitches(sw)
     for name, pos in pairs(sw) do
-        local s = Metrostroi.GetSwitchByName(name)
-        if IsValid(s) and ((s:GetSignal() ~= 0) and "alt" or "main") ~= pos then s:SendSignal(pos, nil, true) end
+        Dispatcher.Track.SetSwitch(name, pos)
     end
 end
 

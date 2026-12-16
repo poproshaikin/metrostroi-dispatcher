@@ -38,11 +38,7 @@ local function isRouteSignal(S)
     return r and (r.manual or next(r.switches) ~= nil)
 end
 
-local function switchPos(name)
-    local sw = Metrostroi.GetSwitchByName(name)
-    if not IsValid(sw) then return end
-    return (sw:GetSignal() ~= 0) and "alt" or "main", sw
-end
+local function switchPos(name) return Dispatcher.Track.SwitchPos(name) end
 
 -- Is a car on the switch? Along the track, on every path the switch joins
 -- (the host at the join, the branch at its end): not world distance, so a train
@@ -174,14 +170,8 @@ function R.Set(S, r, cid)
             end
         end
     end
-    -- close the signal's other MANUAL route first (it stays "opened" otherwise).
-    -- Not for ordinary routes: Metrostroi's CloseRoute throws every switch of the
-    -- route to "+" (it compares an undefined SwitchState), even ones nobody asked for.
+    -- (Track.OpenRoute closes the signal's other manual route first)
     local ent = S.ent
-    local last = ent.LastOpenedRoute and ent.Routes[ent.LastOpenedRoute]
-    if last and last.Manual and ent.LastOpenedRoute ~= r.index then
-        pcall(ent.CloseRoute, ent, ent.LastOpenedRoute)
-    end
     -- reserve first: the switches this throws must not look like "thrown by
     -- someone else" to the watch below
     local before = {}
@@ -189,7 +179,7 @@ function R.Set(S, r, cid)
         before[name] = R.Reserved[name]
         R.Reserved[name] = { cid = cid, pos = want, sig = S, key = R.DoneKey[cid] }
     end
-    local ok = pcall(ent.OpenRoute, ent, r.index)
+    local ok = Dispatcher.Track.OpenRoute(ent, r.index)
     if not ok then
         for name, old in pairs(before) do R.Reserved[name] = old end
         for name in pairs(r.switches) do if not before[name] then R.Reserved[name] = nil end end
@@ -223,9 +213,10 @@ end)
 -- switch thrown under its middle cars and derails. Keep every "-" switch with a
 -- car near it from returning.
 timer.Create("Dispatcher_SwitchHold", 0.5, 0, function()
-    for _, sw in ipairs(ents.FindByClass("gmod_track_switch")) do
-        if sw.AlternateTrack then
-            if switchOccupied(sw) then sw.LastSignalTime = CurTime() end
+    local Track = Dispatcher.Track
+    for _, sw in ipairs(Track.Switches()) do
+        if Track.IsAlt(sw) then
+            if switchOccupied(sw) then Track.HoldSwitch(sw) end
         end
     end
 end)
@@ -435,7 +426,7 @@ local function switchBetween(gP, tailX, headX)
     for _, J in ipairs(gP.junctions) do if J.hostX > a and J.hostX < b then return true end end
     if gP.ends.start and 0 > a and 0 < b then return true end
     if gP.ends["end"] and gP.length > a and gP.length < b then return true end
-    for _, sw in ipairs(ents.FindByClass("gmod_track_switch")) do
+    for _, sw in ipairs(Dispatcher.Track.Switches()) do
         for _, p in ipairs(G.SwitchPoints(sw)) do
             if p.path == gP.raw and p.x > a and p.x < b then return true end
         end

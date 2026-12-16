@@ -141,7 +141,7 @@ local function switchXs(path)
     local g = G and G.Get()
     local xs = {}
     if not g then return xs end
-    for _, sw in ipairs(ents.FindByClass("gmod_track_switch")) do
+    for _, sw in ipairs(Dispatcher.Track.Switches()) do
         for _, p in ipairs(G.SwitchPoints(sw)) do
             if p.path == path then xs[#xs + 1] = p.x end
         end

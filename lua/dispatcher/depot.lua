@@ -83,7 +83,7 @@ function D.Tracks()
         -- both marks on the same Metrostroi track path: work along it (path + x),
         -- the world segment stays only for depots that are not in the track data
         local pa, pb = def["a_track"], def["b_track"]
-        local raw = pa and pb and pa.path == pb.path and Metrostroi.Paths and Metrostroi.Paths[pa.path]
+        local raw = pa and pb and pa.path == pb.path and Line.Paths() and Line.Paths()[pa.path]
         t.path, t.xa, t.sgn = nil, nil, nil
         if t.complete and raw then
             t.path, t.xa, t.sgn = raw, pa.x, pb.x >= pa.x and 1 or -1
@@ -154,7 +154,7 @@ end
 
 -- Along-track coordinate (metres from A) of a car end on a track-data depot track
 local function trackX(t, w, ex)
-    for _, c in ipairs(Metrostroi.GetPositionOnTrack(w:LocalToWorld(Vector(ex, 0, 0)), w:GetAngles()) or {}) do
+    for _, c in ipairs(Line.WagonEndOnTrack(w, ex)) do
         if c.path == t.path then return (c.x - t.xa) * t.sgn end
     end
 end
@@ -292,12 +292,12 @@ function D.SendMarks(ply)
         if t.b then marks[#marks + 1] = { t.b, "Путь " .. t.name .. ": конец", 2 } end
     end
     for _, sd in ipairs(Line.GetSidings()) do
-        local pos = Metrostroi.GetTrackPosition(sd.path, sd.xEnd)
+        local pos = Line.TrackPoint(sd.path, sd.xEnd)
         if pos then marks[#marks + 1] = { pos, sd.name, 3 } end
     end
     for _, st in ipairs(Line.GetStations()) do
         for _, pl in pairs(st.platforms) do
-            local pos = pl.path and Metrostroi.GetTrackPosition(pl.path, pl.xEnd)
+            local pos = pl.path and Line.TrackPoint(pl.path, pl.xEnd)
             if pos then marks[#marks + 1] = { pos, "Знак: " .. st.name .. " (путь " .. pl.index .. ")", 4 } end
         end
     end
