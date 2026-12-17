@@ -136,6 +136,15 @@ function I.JudgeSignal(S, consist)
                 return true, "выезд из оборотного тупика, путь свободен"
             end
         end
+        -- free up to the next signal, closed all the same: by the switches /
+        -- route beyond it (Красноярская XV99: KR1 set for the dead end, the
+        -- station's ARS-only 99A then gives no way on). The next signal still
+        -- guards those switches: open it, unless the cab already has a code.
+        if Dispatcher.Track.ShowsRed(e) then
+            local st = Line.GetState(consist)
+            if st and not I.ArsStop(st) then return false, "АРС разрешает движение — следуйте по её показаниям" end
+            return true, "путь до следующего светофора свободен, светофор закрыт положением стрелок впереди"
+        end
         return false, "светофор не запрещающий — следуйте по его показанию"
     end
     local c = consistOf(first)
@@ -166,13 +175,11 @@ local function grant(c, st, A)
     Line.GetMemory(c).arsHeld = nil   -- moving off now is allowed
 end
 
-concommand.Add("dispatcher_invite", function(ply)
-    if not IsValid(ply) then return end
-    local c = Line.GetPlayerConsist(ply)
-    local st = c and Line.GetState(c)
-    if not st or st.driver ~= ply then Dispatcher.Chat(ply, "[ДЦХ] Сядьте на место машиниста.") return end
-    if not st.onTrack then Dispatcher.Chat(ply, "[ДЦХ] Поезд не на путях.") return end
-    if not st.stopped then say(c.id, "Остановитесь, потом запрашивайте.") return end
+-- Ask for an invitation / permission for consist c standing at st (the chat
+-- command, the driver bot). Answers the train; returns whether it was given.
+function I.Request(c, st)
+    if not st.onTrack then say(c.id, "Поезд не на путях.") return false end
+    if not st.stopped then say(c.id, "Остановитесь, потом запрашивайте.") return false end
     local g = G.Get()
     local s = st.dirPlus and 1 or -1
     local limit = cvSpeed:GetInt()
@@ -182,22 +189,22 @@ concommand.Add("dispatcher_invite", function(ply)
     if a and Dispatcher.Track.HasInvitation(a.S.ent) then
         local S = a.S
         local name = S.name or "?"
-        if Dispatcher.Track.InvitationOn(S.ent) then say(c.id, Format("Пригласительный на %s уже открыт.", name)) return end
+        if Dispatcher.Track.InvitationOn(S.ent) then say(c.id, Format("Пригласительный на %s уже открыт.", name)) return true end
         local ok, why, target = I.JudgeSignal(S, c)
-        if not ok then say(c.id, Format("Пригласительный на %s не открываю: %s.", name, why)) return end
+        if not ok then say(c.id, Format("Пригласительный на %s не открываю: %s.", name, why)) return false end
         Dispatcher.Track.SetInvitation(S.ent, true)
         local endX = nextSignalX(S.path, S.x, S.dir) or (S.x + ZONE_MAX * S.dir)
         grant(c, st, { path = S.path.raw, dir = S.dir, startX = S.x, endX = endX, reason = why, target = target })
         say(c.id, Format("Открываю пригласительный на светофоре %s (%s). Следуйте со скоростью не более %d км/ч, с готовностью остановиться.",
             name, why, limit))
         hook.Run("Dispatcher_Invite", c.id, S, why)
-        return
+        return true
     end
 
     -- 2) verbal permission under the cab's stop indication
     local ars = I.ArsStop(st)
     local ok, why, target = I.JudgeTrack(c, st, ars)
-    if not ok then say(c.id, Format("Разрешения не даю: %s.", why)) return end
+    if not ok then say(c.id, Format("Разрешения не даю: %s.", why)) return false end
     local P = g and g.paths[st.path.id]
     local endX
     if target then
@@ -211,6 +218,15 @@ concommand.Add("dispatcher_invite", function(ply)
     say(c.id, Format("Разрешаю движение при запрещающем показании АРС%s (%s). Скорость не более %d км/ч, с готовностью остановиться.",
         ars and (" («" .. ars .. "»)") or "", why, limit))
     hook.Run("Dispatcher_Invite", c.id, nil, why)
+    return true
+end
+
+concommand.Add("dispatcher_invite", function(ply)
+    if not IsValid(ply) then return end
+    local c = Line.GetPlayerConsist(ply)
+    local st = c and Line.GetState(c)
+    if not st or st.driver ~= ply then Dispatcher.Chat(ply, "[ДЦХ] Сядьте на место машиниста.") return end
+    I.Request(c, st)
 end)
 
 --------------------------------------------------------------------------------

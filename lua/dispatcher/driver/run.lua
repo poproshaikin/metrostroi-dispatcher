@@ -68,6 +68,34 @@ DR.RedSignalAhead = redSignalAhead
 
 local SIGNAL_GAP = 6   -- m short of a closed signal
 local INVITE_SPEED = 20   -- km/h past an invitation (white) signal, until the next signal
+local ASK_AFTER  = 60     -- s standing under "0" / at a closed signal before asking for !пс
+local ASK_AGAIN  = 60     -- s between asks while refused
+
+-- The dispatcher's permission for this train now (!пс), and how far it reaches
+-- ahead on this path (m; nil: anywhere it is, as for an invitation signal)
+local function permission(bot, st)
+    local I = Dispatcher.Invite
+    local A = I and I.Active and I.Active[bot.cid]
+    if not A then return end
+    if st.path == A.path and A.endX then return A, (A.endX - st.x) * A.dir end
+    return A
+end
+
+-- Standing under "0" or at a closed signal: after a while ask the dispatcher,
+-- as a driver would (!пс). It judges as for a player: a train ahead, a route
+-- not set — no.
+local function askInvite(bot, st)
+    local I = Dispatcher.Invite
+    if not (I and I.Request) then return end
+    bot.stuckT = bot.stuckT or CurTime()
+    if CurTime() - bot.stuckT < ASK_AFTER or (bot.askedT and CurTime() - bot.askedT < ASK_AGAIN) then return end
+    bot.askedT = CurTime()
+    local c = Line.GetConsist(bot.cid)
+    if not c then return end
+    say(bot.cid, "Машинист: прошу разрешение ДЦХ (!пс).")
+    local ok = I.Request(c, st)
+    DR.Log(bot, "asked for !пс: " .. (ok and "given" or "refused"))
+end
 
 -- A switch thrown to its diverging track ahead (within `ahead` m) or under the
 -- train (within `behind` m back): the train takes the turnout. It went over
@@ -121,9 +149,14 @@ local function run(bot, st, p)
         and not redSignalAhead(st, dMark + 5) then
         lim, why = 19, "педаль"
     end
+    -- moving under "0" with the dispatcher's leave (!пс): at most 20 with the
+    -- pedal (held all the time), within what it allows
+    local permit, permitLeft = permission(bot, st)
+    if lim == 0 and permit and (not permitLeft or permitLeft > 0) then lim, why = INVITE_SPEED, "разрешение ДЦХ" end
+    if not st.stopped then bot.stuckT = nil end
     if lim == 0 then
-        -- stop indication: brake to a stand and wait for a code
-        if st.stopped then hold(bot) else setKV(bot, v > 20 and -3 or -2, true) end
+        -- stop indication: brake to a stand and wait for a code (or leave)
+        if st.stopped then hold(bot) askInvite(bot, st) else setKV(bot, v > 20 and -3 or -2, true) end
         if st.stopped and not bot.waitSaid then
             bot.waitSaid = true
             say(bot.cid, Format("Машинист: стою под «%s», жду разрешающего показания.", why))
@@ -164,7 +197,7 @@ local function run(bot, st, p)
         bot.inviteLeft = bot.inviteLeft - v / 3.6 * TICK
         if bot.inviteLeft <= 0 then bot.inviteLeft = nil end
     end
-    if inv or bot.inviteLeft then vmax = math.min(vmax, INVITE_SPEED - 3) end
+    if inv or bot.inviteLeft or permit then vmax = math.min(vmax, INVITE_SPEED - 3) end
     -- into a dead end / over its switches: slowly (it took them at 40 in game)
     if bot.exitRun then
         bot.exitRun = bot.exitRun + v / 3.6 * TICK
@@ -181,6 +214,9 @@ local function run(bot, st, p)
     -- or to a closed signal, whichever comes first: ARS gives 40–60 right before
     -- a red behind a curve on some maps, too late to stop on the code alone
     local sd, sname = redSignalAhead(st, 700)
+    -- a closed signal inside what the dispatcher allowed (!пс) is passed
+    if sd and permit and permitLeft and sd < permitLeft then sd, sname = nil, nil end
+    if sd and st.stopped and sd < 60 then askInvite(bot, st) end
     if sd and (not d or sd - SIGNAL_GAP < d) then
         d = math.max(sd - SIGNAL_GAP, 0)
         if st.stopped and bot.redSaid ~= sname then
