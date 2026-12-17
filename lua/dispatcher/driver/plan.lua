@@ -22,6 +22,11 @@ local function plan(bot, c, st)
     -- here only what the bot does about it
     local pos = S.Position(c, st)
     local mem = Line.GetMemory(c)
+    -- cabs changed since the arrival here? By this bot (turnedAt), or before it
+    -- was started: it drives from another cab than the one that arrived (a second
+    -- !бот in the dead end changed cabs again, away from the exit signal)
+    local turned = mem.arrived and (bot.turnedAt == mem.arrived
+        or IsValid(mem.arrivedHead) and mem.arrivedHead ~= bot.head) or false
     -- the shift is over: stand and hand over (in the Заря dead end it changed
     -- cabs as for a turnback and was getting ready to drive on without a
     -- timetable — with a player sitting in the cab it shut)
@@ -33,7 +38,7 @@ local function plan(bot, c, st)
         -- standing in a dead end the timetable does not list (the dispatcher
         -- sent it there to turn): change cabs, then out once the signal opens
         if mem.arrived and mem.arrived.siding and cur.platform ~= mem.arrived then
-            if bot.turnedAt ~= mem.arrived then return { dwell = true, platform = mem.arrived } end
+            if not turned then return { dwell = true, platform = mem.arrived } end
             return { dwell = true, platform = mem.arrived, dep = Line.Now(), free = true }
         end
         if pos.state == "atStop" then
@@ -42,12 +47,12 @@ local function plan(bot, c, st)
                 turnAhead = nn and nn.platform and (nn.platform.siding or nn.platform.depot) and true or nil,
                 -- a dead end on the timetable: change cabs there, then leave at its
                 -- departure (put there facing out: no cab change)
-                reverse = cur.platform.siding and not pos.inStart and bot.turnedAt ~= mem.arrived or nil }
+                reverse = cur.platform.siding and not pos.inStart and not turned or nil }
         end
         if pos.state == "toStop" and cur.dep then
             -- standing at the end of the last trip, the next one starts the other
             -- way (opposite platform, a dead end behind): that needs a cab change
-            if mem.arrived and bot.turnedAt ~= mem.arrived and (cur.platform == Line.OppositePlatform(mem.arrived) or cur.reverse
+            if mem.arrived and not turned and (cur.platform == Line.OppositePlatform(mem.arrived) or cur.reverse
                 or (cur.platform.siding and cur.platform.reverseIn)) then
                 return { dwell = true, platform = mem.arrived }
             end
@@ -90,7 +95,7 @@ local function plan(bot, c, st)
     if mem.arrived and (mem.arrived.siding or mem.arrived.depot) then
         -- taken over while standing there (the cab already changed): drive out
         -- once the exit signal opens; arrived there under the bot: hand over
-        if bot.startArrived == mem.arrived or bot.turnedAt == mem.arrived then
+        if bot.startArrived == mem.arrived or turned then
             return { dwell = true, platform = mem.arrived, dep = bot.startedAt + 5, free = true }
         end
         return { dwell = true, platform = mem.arrived }

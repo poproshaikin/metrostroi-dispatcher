@@ -231,7 +231,7 @@ function DR.Start(head)
     bot.emerg, bot.kvtOn, bot.lkvd = nil, false, false
     bot.seatWas = nil
     bot.startedAt, bot.startArrived = nil, nil
-    bot.tmCharged, bot.chargeSaid, bot.vbdTried = nil, nil, nil
+    bot.tmCharged, bot.chargeSaid, bot.vbdTried, bot.charge = nil, nil, nil, nil
     bot.turn, bot.turnedAt = nil, nil
     DR.Bots[head] = bot
     head.DispatcherBot = true

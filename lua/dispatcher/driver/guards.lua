@@ -91,6 +91,18 @@ local function rpGuard(bot, st)
     return true
 end
 
+-- Charging the brake line, but it does not fill although the train line has the
+-- air for it: something vents it (an EPK that is not armed)
+local CHARGE_STUCK = 10   -- s
+local function chargeStuck(bot, tm, pn)
+    local w, now = bot.charge, CurTime()
+    if not w or tm > w.tm + 0.1 or (pn.TrainLinePressure or 0) < tm + 1 then
+        bot.charge = { tm = w and math.max(w.tm, tm) or tm, t = now }
+        return false
+    end
+    return now - w.t > CHARGE_STUCK
+end
+
 local function arsGuard(bot, st)
     local head = bot.head
     local panel, pn = head.Panel, head.Pneumatic
@@ -171,7 +183,10 @@ local function arsGuard(bot, st)
             bot.chargeSaid = true
             say(bot.cid, Format("Машинист: тормозная магистраль %.1f, заряжаю.", tm or 0))
         end
-        return true
+        if not (tm and chargeStuck(bot, tm, pn)) then return true end
+        bot.emerg = {}
+        say(bot.cid, "Машинист: магистраль не заряжается, перезапускаю АРС.")
+        DR.Log(bot, Format("brake line does not charge (%.1f): recovery", tm))
     end
     if tm and tm < 2.8 then
         if not bot.emerg then
@@ -188,6 +203,17 @@ local function arsGuard(bot, st)
         setKV(bot, st.stopped and 0 or -3, true)
         pneu(bot, 0)
         e.step = e.step or "stop"
+        -- once more from the start, or give up after three
+        local function again()
+            e.tries = (e.tries or 1) + 1
+            if e.tries > 3 then
+                say(bot.cid, "Машинист: не могу восстановить ЭПК, передаю управление.")
+                DR.Log(bot, "recovery failed, handing over")
+                DR.Stop(head, true)
+                return
+            end
+            e.step = "stop"
+        end
         if e.step == "stop" and st.stopped then
             -- the driver's valve disconnect (разобщительный кран), not the EPK valve
             inp(head, "DriverValveDisconnect", "Set", 0)
@@ -199,7 +225,7 @@ local function arsGuard(bot, st)
                 inp(head, "UAVA", "Set", 1)   -- the УАВА lever on (allowed with the line empty)
                 say(bot.cid, "Машинист: включил УАВА.")
             end
-            e.step, e.t = "arsoff", now
+            e.step, e.t, e.opened, bot.charge = "arsoff", now, nil, nil
             DR.Log(bot, "recovery: disconnect valve closed, ARS off")
             say(bot.cid, "Машинист: закрыл разобщительный кран, выключил АРС на 5 с.")
         elseif e.step == "arsoff" and now - e.t > 5 then
@@ -229,6 +255,9 @@ local function arsGuard(bot, st)
                 e.step, e.t = "check", now
                 DR.Log(bot, "recovery: brake line " .. Format("%.1f", tm))
                 say(bot.cid, Format("Машинист: магистраль %.1f.", tm))
+            elseif tm and chargeStuck(bot, tm, pn) then
+                DR.Log(bot, Format("recovery: the line does not charge (%.1f)", tm))
+                again()
             end
         elseif e.step == "check" and now - e.t > 4 then
             if tm and tm >= 4.6 and not (head.UAVAC and (head.UAVAC.Value or 1) < 0.5) then
@@ -238,14 +267,7 @@ local function arsGuard(bot, st)
                 DR.Log(bot, "recovered")
                 return false
             end
-            e.tries = (e.tries or 1) + 1
-            if e.tries > 3 then
-                say(bot.cid, "Машинист: не могу восстановить ЭПК, передаю управление.")
-                DR.Log(bot, "recovery failed, handing over")
-                DR.Stop(head, true)
-                return true
-            end
-            e.step = "stop"   -- the line fell again: once more
+            again()   -- the line fell again
         end
         return true
     end

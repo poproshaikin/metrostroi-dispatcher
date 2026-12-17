@@ -100,13 +100,24 @@ function DR.Supported(head)
     return IsValid(head) and istable(head.KV) and istable(head.VUD1) and head.OnButtonPress ~= nil
 end
 
+-- ARS switched on, but the EPK not armed? ARS arms it only at the moment it is
+-- switched on (with the reverser forward already); after that the open EPK vents
+-- the brake line for good. A train spawned "fully started" stands like that.
+local function epkDown(head)
+    local ars = head.ALS_ARS
+    return istable(ars) and ars.EPK ~= nil and (tonumber(ars.EPK) or 0) < 0.5
+        and istable(head.ARS) and (head.ARS.Value or 0) > 0.5
+end
+
 -- Make the cab ready: controller key in, reverser forward, brake valve
 -- connected and in the running position, ALS / ARS on, vigilance pedal held.
 -- Returns how long it takes.
 local function prepare(head)
     return seq(head, {
         { 0.2, 0.4, function() if head.OnButtonPress and (head.KVWrenchMode or 0) == 0 then pcall(head.OnButtonPress, head, "KVWrenchKV") end
-                               inp(head, "KV", "ControllerSet", 0) end },
+                               inp(head, "KV", "ControllerSet", 0)
+                               -- off now, on again below (4+ s later, reverser forward): arms the EPK
+                               if epkDown(head) then inp(head, "ARS", "Set", 0) end end },
         { 0.7, 1.1, function() inp(head, "KV", "ReverserSet", 1) end },
         { 0.6, 1.0, function() inp(head, "DriverValveDisconnect", "Set", 1) end },
         { 0.3, 0.5, function() inp(head, "DriverValveBLDisconnect", "Set", 1) end },
