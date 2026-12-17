@@ -48,6 +48,14 @@ function T.OpenRoute(ent, index)
     return (pcall(ent.OpenRoute, ent, index))
 end
 
+-- A signal closed by hand (!sclose <signal>) stays red whatever route is set.
+-- Open it again; returns true if it was closed.
+function T.ReopenSignal(ent)
+    if not ent.Close then return false end
+    ent.Close = false
+    return true
+end
+
 -- Is signal entity `ent` a light signal (not an ARS-only one), and does it show red?
 function T.IsLight(ent) return not ent.ARSOnly end
 function T.ShowsRed(ent) return ent.Red and true or false end

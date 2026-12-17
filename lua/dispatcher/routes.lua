@@ -28,6 +28,7 @@ local RESERVE_AFTER = 150   -- m: a reservation is released once the train is th
 R.Reserved = R.Reserved or {}   -- [switchName] = { cid, pos ("main"|"alt"), sig }
 R.Done = R.Done or {}           -- [cid] = { [signal] = true }: routes already set on this approach
 R.DoneKey = R.DoneKey or {}     -- [cid] = key of the next stop R.Done was made for
+R.DoneRoute = R.DoneRoute or {} -- [cid] = { [signal] = { r, t } }: the planned route set there, and when
 
 --------------------------------------------------------------------------------
 -- Helpers
@@ -119,9 +120,39 @@ end
 --------------------------------------------------------------------------------
 -- Setting a route
 --------------------------------------------------------------------------------
+-- Hold the switches of a route that stands already for train cid (those nobody
+-- holds yet). Returns the switch another train's route needs the other way.
+function R.Hold(S, r, cid)
+    for name, want in pairs(r.switches) do
+        local res = R.Reserved[name]
+        if res and res.cid ~= cid and res.pos ~= want then return name end
+    end
+    for name, want in pairs(r.switches) do
+        local res = R.Reserved[name]
+        if not res or res.pending then R.Reserved[name] = { cid = cid, pos = want, sig = S, key = R.DoneKey[cid] } end
+    end
+end
+
+-- The route is for this train: a signal closed by hand would stay red
+local function reopen(S, cid)
+    if Dispatcher.Track.ReopenSignal(S.ent) and cid then
+        Dispatcher.Comms.Say(cid, Format("Светофор %s был закрыт вручную, открываю.", S.name or "?"))
+    end
+end
+
 -- Returns true, or false + reason
-function R.Set(S, r, cid)
-    if R.IsSet(S, r) then return true end
+-- loose: only a guess for a train without a plan: a route that stands already is
+-- not held for it, a signal closed by hand is left closed
+function R.Set(S, r, cid, loose)
+    if R.IsSet(S, r) then
+        if loose then return true end
+        -- standing already (left by the train before): held all the same, or the
+        -- next route took its switches and this train waited at the red forever
+        local busy = cid and R.Hold(S, r, cid)
+        if busy then return false, "стрелка " .. busy .. " занята маршрутом другого поезда" end
+        reopen(S, cid)
+        return true
+    end
     for name, want in pairs(r.switches) do
         local cur, sw = switchPos(name)
         if not sw then return false, "нет стрелки " .. name end
@@ -185,6 +216,13 @@ function R.Set(S, r, cid)
         for name in pairs(r.switches) do if not before[name] then R.Reserved[name] = nil end end
         return false, "светофор не принял маршрут"
     end
+    -- (a route opened by a signal is no command for a switch: one left alone for
+    -- 20 s would go back to "+" at once)
+    for name, want in pairs(r.switches) do
+        local _, sw = switchPos(name)
+        if sw and want == "alt" then Dispatcher.Track.HoldSwitch(sw) end
+    end
+    if not loose then reopen(S, cid) end
     hook.Run("Dispatcher_RouteSet", cid, S, r)
     return true
 end
@@ -211,12 +249,13 @@ end)
 -- signal does not even count as a command, and the check misses cars on the
 -- branch side: a long slow train (a rescue pulling a dead one at 5 km/h) gets the
 -- switch thrown under its middle cars and derails. Keep every "-" switch with a
--- car near it from returning.
+-- car near it from returning, and every one held by a route until its train is through.
 timer.Create("Dispatcher_SwitchHold", 0.5, 0, function()
     local Track = Dispatcher.Track
     for _, sw in ipairs(Track.Switches()) do
         if Track.IsAlt(sw) then
-            if switchOccupied(sw) then Track.HoldSwitch(sw) end
+            local res = sw.Name and R.Reserved[sw.Name]
+            if res and not res.pending and res.pos == "alt" or switchOccupied(sw) then Track.HoldSwitch(sw) end
         end
     end
 end)
@@ -750,9 +789,11 @@ hook.Add("Think", "Dispatcher_AutoRoutes", function()
         -- decided at the signals ahead no longer holds, decide again
         local _, pl = plannedPath(c)
         local key = pl and (pl.key or tostring(pl)) or "none"
-        if R.DoneKey[c.id] ~= key then R.Done[c.id], R.DoneKey[c.id] = nil, key end
+        if R.DoneKey[c.id] ~= key then R.Done[c.id], R.DoneRoute[c.id], R.DoneKey[c.id] = nil, nil, key end
         local done = R.Done[c.id] or {}
         R.Done[c.id] = done
+        local doneRoute = R.DoneRoute[c.id] or {}
+        R.DoneRoute[c.id] = doneRoute
         -- far enough to stop on the codes before it: braking distance at this speed + 500 m
         local v = (st.speed or 0) / 3.6
         local ahead = R.SignalsAhead(st, math.max(AUTO_DIST, v * v / 1.6 + 500))
@@ -785,7 +826,7 @@ hook.Add("Think", "Dispatcher_AutoRoutes", function()
         for _, a in ipairs(ahead) do near[a.S] = true end
         for S, t in pairs(done) do
             if near[S] then done[S] = CurTime()
-            elseif CurTime() - t > 30 then done[S] = nil end
+            elseif CurTime() - t > 30 then done[S], doneRoute[S] = nil, nil end
         end
 
         -- standing at a timetabled stop with the departure still far off: the
@@ -794,13 +835,21 @@ hook.Add("Think", "Dispatcher_AutoRoutes", function()
         local dIn = (st.speed or 0) < 1 and departureIn(c, st)
         if dIn and dIn > cvLead:GetFloat() then continue end
 
-        for _, a in ipairs(ahead) do
+        for i, a in ipairs(ahead) do
+            local set = done[a.S] and doneRoute[a.S]
+            if set and R.IsSet(a.S, set.r) then
+                R.Hold(a.S, set.r, c.id)
+            elseif set and i == 1 and (st.speed or 0) < 1 and CurTime() - set.t > 3 then
+                -- standing at the signal and its route has come apart: set it again
+                done[a.S], doneRoute[a.S] = nil, nil
+            end
             if done[a.S] then continue end
             local r, why, chain, ci, pl = R.Choose(a.S, c)
             if not r then done[a.S] = CurTime() continue end
-            local ok, err = R.Set(a.S, r, c.id)
+            local ok, err = R.Set(a.S, r, c.id, why ~= "plan")
             if ok then
-                done[a.S] = CurTime()
+                done[a.S], a.S.waitTold = CurTime(), nil
+                doneRoute[a.S] = why == "plan" and { r = r, t = CurTime() } or nil
                 if chain then
                     -- hold the rest of the way now, and say it once
                     R.ReserveAhead(c.id, chain, ci)
@@ -875,12 +924,16 @@ concommand.Add("dispatcher_route", function(ply, _, args)
     local done = R.Done[c.id] or {}
     R.Done[c.id] = done
     done[S] = CurTime()   -- the automatic one must not overrule a manual choice
+    local doneRoute = R.DoneRoute[c.id] or {}
+    R.DoneRoute[c.id] = doneRoute
+    doneRoute[S] = ok and { r = pick, t = CurTime() } or nil
     Dispatcher.Comms.Say(c.id, ok and Format("Светофор %s: маршрут %s приготовлен.", S.name or "?", describeTarget(S, pick))
         or Format("Маршрут %s приготовить нельзя: %s.", describeTarget(S, pick), err))
 end)
 
 hook.Add("Dispatcher_Rekey", "Dispatcher_Routes", function(old, new)
     Dispatcher.Schedule.MoveKey(R.Done, old, new)
+    Dispatcher.Schedule.MoveKey(R.DoneRoute, old, new)
     for _, res in pairs(R.Reserved) do if res.cid == old then res.cid = new end end
 end)
 
