@@ -409,9 +409,10 @@ end
 
 -- Hold the train at `platform` for extra `seconds`.
 function S.Hold(trip, platform, seconds)
-    local s = findStop(trip, platform)
+    local s, j = findStop(trip, platform)
     if not s or not s.dep then return false end
     s.hold = (s.hold or 0) + seconds
+    if j == 1 then s.dep = s.dep + seconds end   -- Recalc counts from this one
     changed(trip)
     return true
 end
@@ -561,7 +562,7 @@ function S.Position(consist, st)
         pos.inStart = inStartSiding(consist, cur, st, mem) or nil
         if mem.arrived == cur.platform or pos.inStart then
             pos.state = "atStop"
-            pos.dep = cur.dep and (cur.dep + (cur.hold or 0))
+            pos.dep = cur.dep   -- a hold is in it already
         else
             pos.state = "toStop"
         end
