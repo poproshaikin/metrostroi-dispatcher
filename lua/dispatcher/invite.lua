@@ -25,7 +25,7 @@ Dispatcher.Invite = I
 
 local cvSpeed = CreateConVar("dispatcher_invite_speed", "20", FCVAR_ARCHIVE, "Speed limit under an invitation / stop-indication permission, km/h")
 
-local NEAR       = 60     -- m: a signal this close ahead is the one asked about
+local NEAR       = 200    -- m: a signal this close ahead is the one asked about (a train held by "0" stands 80+ m short)
 local LOOK       = 2500   -- m: look this far ahead for a train
 local TOL        = 2      -- km/h over the limit before a warning
 local ZONE_MAX   = 2000   -- m: watch at most this far past the signal / start
@@ -158,6 +158,16 @@ end
 function I.JudgeTrack(consist, st, ars)
     local pr = permitFor(consist.id, nil)
     local c2, d = trainAhead(consist, st)
+    -- only a train inside the held block counts (up to the signal after the
+    -- next one): one 2 km on, beyond other signals, refused it ("train ahead")
+    if c2 and not isBroken(c2) then
+        local g = G.Get()
+        local P = g and g.paths[st.path.id]
+        local s = st.dirPlus and 1 or -1
+        local x1 = nextSignalX(P, st.x, s)
+        local x2 = x1 and nextSignalX(P, x1, s) or x1
+        if x2 and d > (x2 - st.x) * s then c2, d = nil, nil end
+    end
     if pr then return true, pr, c2 and isBroken(c2) and c2 or nil end
     if isBroken(consist) and ars then return true, "вывод неисправного поезда" end
     if c2 and isBroken(c2) then return true, Format("подъезд к неисправному поезду (%.0f м) для сцепки", d), c2 end
@@ -178,6 +188,8 @@ end
 -- Ask for an invitation / permission for consist c standing at st (the chat
 -- command, the driver bot). Answers the train; returns whether it was given.
 function I.Request(c, st)
+    -- (every answer to the server log too: a player's chat is not logged)
+    local function say(cid, text) Dispatcher.Comms.Say(cid, text) print(Format("[Dispatcher] !пс %s: %s", tostring(cid), text)) end
     if not st.onTrack then say(c.id, "Поезд не на путях.") return false end
     if not st.stopped then say(c.id, "Остановитесь, потом запрашивайте.") return false end
     local g = G.Get()
